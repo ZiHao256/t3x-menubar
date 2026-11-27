@@ -1,0 +1,37 @@
+{
+  "id": "menubar",
+  "apiVersion": 8,
+  "name": "菜单栏会话",
+  "version": "1.0.0",
+  "description": "macOS 菜单栏上的会话面板（版式参考 t3code-bar）：图标右下角是优先级最高那种状态的颜色，要你处理时旁边显示状态胶囊；点开列出会话，悬停看最后回复、点一下打开；还能看费用、Token 和额度。",
+  "author": "t3-extensions",
+  "repository": "https://github.com/ZiHao256/t3x-menubar",
+  "repositoryId": 1474259717,
+  "locales": {
+    "en": {
+      "name": "Menu bar threads",
+      "description": "A threads panel in the macOS menu bar, laid out after t3code-bar: the icon's dot shows the highest-priority status and a status capsule appears when threads need you. Click to list threads, hover for the last reply, click to open. Also shows cost, tokens and limits."
+    }
+  },
+  "permissions": [
+    "ui",
+    "agent",
+    "tray",
+    "t3-internals"
+  ],
+  "entries": {
+    "web": [
+      "logic.js",
+      "usage-logic.js",
+      "icon.js",
+      "ui.js",
+      "provider-logos.js",
+      "threads-view.js",
+      "usage-view.js",
+      "web.js"
+    ],
+    "styles": [
+      "panel.css"
+    ]
+  }
+}
