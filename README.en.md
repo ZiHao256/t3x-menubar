@@ -4,7 +4,9 @@
 
 A threads panel in the macOS menu bar, laid out after [t3code-bar](https://github.com/eliophan/t3code-bar). The dot on the icon shows the highest-priority status, and a status capsule appears next to it when threads need you. Click it to open a dark panel that lists your threads. Hover over a thread to see its last reply, and click to open it. The panel also shows cost, tokens and limits.
 
-An extension for [T3 Code Extensions](https://github.com/ZiHao256/t3code-extensions), an unofficial extension host for [T3 Code](https://github.com/pingdotgg/t3code). It needs host 0.8.0 or later. To install it, go to Settings → Extensions → Browse and install "t3x-menubar" from the community list, or paste https://github.com/ZiHao256/t3x-menubar into the link field and click Add.
+![An "Approval" capsule next to the menu bar icon; the panel lists threads by status, and the hovered row shows its last reply (sample data)](docs/menubar.png)
+
+An extension for [T3 Code Extensions](https://github.com/ZiHao256/t3code-extensions), an unofficial extension host for [T3 Code](https://github.com/pingdotgg/t3code). It needs host 0.8.0 or later. Install it in Settings → Extensions → Browse, or paste `https://github.com/ZiHao256/t3x-menubar` into the URL field there. "Check for updates" offers this repository's latest release, installed after you confirm.
 
 ## Features
 
@@ -19,6 +21,20 @@ An extension for [T3 Code Extensions](https://github.com/ZiHao256/t3code-extensi
   - Tokens: processed tokens, a bar by type (uncached input, cache reads and writes, output), each provider's share, the chart and the per-model breakdown.
 - **Settings**: the gear in the corner. Turn the status capsule, hover previews and "Mark finished threads you haven't opened" on or off, pick the thread order (By status, Recent, T3 order; in the first two, running threads are ordered by when their run started, so they don't move as output arrives), the dark or light menu bar icon (Auto follows the T3 window's appearance), and which environments to show (when there are two or more). They are also in Settings → Extensions, which uses T3's native switches and menus.
 - Clicking a thread brings the T3 window to the front and opens it. Right-click the icon for "Open T3 Code".
+
+![The cost tab of the usage page: total, each provider's share, the daily cost chart, totals and the per-model breakdown (sample data)](docs/usage.png)
+
+## Install with an agent
+
+Paste this to Claude Code, Codex or another coding agent:
+
+```text
+Install the T3 Code extension "Menu bar threads" (https://github.com/ZiHao256/t3x-menubar) on this Mac.
+1. Check that T3 Code Extensions v0.8.0 or later is installed (`git describe --tags` in its checkout; if it was updated inside the app, go by the host version shown in Settings → Extensions). If it is missing or older, install or update it first by following the "Install with an agent" section of https://github.com/ZiHao256/t3code-extensions/blob/main/README.en.md, and ask me before quitting T3 Code.
+2. Open ~/Applications/T3 Code Extensions.app, go to Settings → Extensions → Browse, and install "t3x-menubar" from the community list, or paste https://github.com/ZiHao256/t3x-menubar into the link field and click Add. In the confirmation dialog, check that the source is ZiHao256/t3x-menubar before confirming. The dialog lists that it can read threads, read T3's internal data and put an icon in the menu bar; that is expected.
+3. In the Installed tab, make sure it is enabled and tell me its version, and check that its icon appears in the menu bar.
+If you can't operate the app's UI, do step 1, then tell me exactly what to click for steps 2 and 3.
+```
 
 ## Limitations
 
@@ -38,6 +54,11 @@ It needs host 0.8.0 for `host.tray` (with the popover), `host.agent.replies`, `h
 
 - `npm test` runs the tests (Node 22+, no npm packages).
 - To try changes: Settings → Extensions → "Add local extension", pick this repository's folder, and click Refresh on the card after editing.
+
+## Release
+
+1. Change the code, bump `version` in `plugin.json`, run `npm test`, and commit.
+2. Tag that commit `v<version>`, push it with the tag, and publish a GitHub release ("Check for updates" reads the latest release).
 
 ## Community
 

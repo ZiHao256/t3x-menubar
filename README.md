@@ -4,7 +4,9 @@
 
 macOS 菜单栏上的会话面板，版式参考 [t3code-bar](https://github.com/eliophan/t3code-bar)。图标右下角的小圆点是优先级最高那种状态的颜色，有会话等你时旁边出现状态胶囊；点开是一个深色小窗，列出会话，悬停看最后一条回复，点一下打开；还能看费用、Token 和额度。
 
-[T3 Code Extensions](https://github.com/ZiHao256/t3code-extensions) 的扩展，T3 Code Extensions 是 [T3 Code](https://github.com/pingdotgg/t3code) 的非官方扩展宿主。需要宿主 0.8.0 或更新的版本。在 设置 → 扩展 →「浏览」的社区扩展里安装 t3x-menubar，或者把 https://github.com/ZiHao256/t3x-menubar 粘贴到链接框里点「添加」。
+![菜单栏图标旁是“待批准”胶囊；小窗按状态列出会话，悬停的那行展开了最后一条回复（示例数据）](docs/menubar.png)
+
+[T3 Code Extensions](https://github.com/ZiHao256/t3code-extensions) 的扩展，T3 Code Extensions 是 [T3 Code](https://github.com/pingdotgg/t3code) 的非官方扩展宿主。需要宿主 0.8.0 或更新的版本。在 设置 → 扩展 →「浏览」里安装，或者把 `https://github.com/ZiHao256/t3x-menubar` 粘贴到那里的链接框。「检查更新」取本仓库的最新 Release，确认后安装。
 
 ## 功能
 
@@ -19,6 +21,20 @@ macOS 菜单栏上的会话面板，版式参考 [t3code-bar](https://github.com
   - Token：处理的 token 总数，按类型（未缓存输入、缓存读写、输出）的比例条，各 provider 的占比，曲线和按模型的明细。
 - **设置**：右下角的齿轮。可以开关状态胶囊、悬停预览和“标出刚完成、还没看的会话”，选会话排序（按状态、最近活动、T3 顺序；前两种里在跑的会话按开始运行的时间排，不会跟着输出换位置）、菜单栏图标用深色还是浅色版（自动是跟着 T3 窗口的深浅色），以及显示哪些环境（有两个以上环境时）。也在 设置 → 扩展 里，那里用的是 T3 原生的开关和下拉框。
 - 点会话会把 T3 窗口提到前面并打开它。右键图标有「打开 T3 Code」。
+
+![用量页的费用：总额、各 provider 的占比、每天费用曲线、合计和按模型的明细（示例数据）](docs/usage.png)
+
+## 让 agent 安装
+
+把下面的提示词发给 Claude Code、Codex 等 coding agent：
+
+```text
+帮我在这台 Mac 上给 T3 Code 装「菜单栏会话」扩展（https://github.com/ZiHao256/t3x-menubar）。
+1. 确认已安装 T3 Code Extensions v0.8.0 或更新的版本（在它的仓库目录跑 `git describe --tags`；在应用里更新过的，以 设置 → 扩展 里显示的宿主版本为准）。没装或版本旧，先按 https://github.com/ZiHao256/t3code-extensions 里「让 agent 安装」一节装好；要退出 T3 Code 前先问我。
+2. 打开 ~/Applications/T3 Code Extensions.app，进入 设置 → 扩展 →「浏览」，在社区扩展里安装 t3x-menubar；或者把 https://github.com/ZiHao256/t3x-menubar 粘贴到链接框里点「添加」。确认框里核对来源是 ZiHao256/t3x-menubar 再确认。确认框会列出它能读会话内容、读 T3 的内部数据、在菜单栏放图标，属正常。
+3. 在「已安装」里确认它已启用，告诉我版本号，并确认菜单栏上出现了它的图标。
+如果你没法操作应用界面，做完第 1 步后，把第 2、3 步具体点哪里告诉我。
+```
 
 ## 限制
 
@@ -38,6 +54,11 @@ macOS 菜单栏上的会话面板，版式参考 [t3code-bar](https://github.com
 
 - `npm test` 运行测试（Node 22+，不依赖 npm 包）。
 - 试改动：设置 → 扩展 →「添加本地扩展」选本仓库目录，改完点卡片上的刷新。
+
+## 发版
+
+1. 改代码和 `plugin.json` 的 `version`，跑 `npm test`，提交。
+2. 在这个提交上打 `v<version>` 标签，连标签一起推送并发布 GitHub Release（「检查更新」看的是最新 Release）。
 
 ## 社区
 
