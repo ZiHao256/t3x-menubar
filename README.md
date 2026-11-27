@@ -4,7 +4,7 @@
 
 macOS 菜单栏上的会话面板，版式参考 [t3code-bar](https://github.com/eliophan/t3code-bar)。图标右下角的小圆点是优先级最高那种状态的颜色，有会话等你时旁边出现状态胶囊；点开是一个深色小窗，列出会话，悬停看最后一条回复，点一下打开；还能看费用、Token 和额度。
 
-![菜单栏图标旁是“待批准”胶囊；小窗按状态列出会话，悬停的那行展开了最后一条回复（示例数据）](docs/menubar.png)
+![菜单栏图标旁是“待批准”胶囊；小窗按状态列出会话，悬停的那行展开了最后一条回复（示例数据）](docs/menubar-threads.png)
 
 [T3 Code Extensions](https://github.com/ZiHao256/t3code-extensions) 的扩展，T3 Code Extensions 是 [T3 Code](https://github.com/pingdotgg/t3code) 的非官方扩展宿主。需要宿主 0.8.0 或更新的版本。在 设置 → 扩展 →「浏览」里安装，或者把 `https://github.com/ZiHao256/t3x-menubar` 粘贴到那里的链接框。「检查更新」取本仓库的最新 Release，确认后安装。
 
@@ -22,7 +22,7 @@ macOS 菜单栏上的会话面板，版式参考 [t3code-bar](https://github.com
 - **设置**：右下角的齿轮。可以开关状态胶囊、悬停预览和“标出刚完成、还没看的会话”，选会话排序（按状态、最近活动、T3 顺序；前两种里在跑的会话按开始运行的时间排，不会跟着输出换位置）、菜单栏图标用深色还是浅色版（自动是跟着 T3 窗口的深浅色），以及显示哪些环境（有两个以上环境时）。也在 设置 → 扩展 里，那里用的是 T3 原生的开关和下拉框。
 - 点会话会把 T3 窗口提到前面并打开它。右键图标有「打开 T3 Code」。
 
-![用量页的费用：总额、各 provider 的占比、每天费用曲线、合计和按模型的明细（示例数据）](docs/usage.png)
+![用量页的费用：总额、各 provider 的占比和每天费用曲线，往下还有合计和按模型的明细（示例数据）](docs/menubar-usage.png)
 
 ## 让 agent 安装
 

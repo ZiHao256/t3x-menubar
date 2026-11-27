@@ -4,7 +4,7 @@
 
 A threads panel in the macOS menu bar, laid out after [t3code-bar](https://github.com/eliophan/t3code-bar). The dot on the icon shows the highest-priority status, and a status capsule appears next to it when threads need you. Click it to open a dark panel that lists your threads. Hover over a thread to see its last reply, and click to open it. The panel also shows cost, tokens and limits.
 
-![An "Approval" capsule next to the menu bar icon; the panel lists threads by status, and the hovered row shows its last reply (sample data)](docs/menubar.png)
+![An "Approval" capsule next to the menu bar icon; the panel lists threads by status, and the hovered row shows its last reply (sample data)](docs/menubar-threads.png)
 
 An extension for [T3 Code Extensions](https://github.com/ZiHao256/t3code-extensions), an unofficial extension host for [T3 Code](https://github.com/pingdotgg/t3code). It needs host 0.8.0 or later. Install it in Settings → Extensions → Browse, or paste `https://github.com/ZiHao256/t3x-menubar` into the URL field there. "Check for updates" offers this repository's latest release, installed after you confirm.
 
@@ -22,7 +22,7 @@ An extension for [T3 Code Extensions](https://github.com/ZiHao256/t3code-extensi
 - **Settings**: the gear in the corner. Turn the status capsule, hover previews and "Mark finished threads you haven't opened" on or off, pick the thread order (By status, Recent, T3 order; in the first two, running threads are ordered by when their run started, so they don't move as output arrives), the dark or light menu bar icon (Auto follows the T3 window's appearance), and which environments to show (when there are two or more). They are also in Settings → Extensions, which uses T3's native switches and menus.
 - Clicking a thread brings the T3 window to the front and opens it. Right-click the icon for "Open T3 Code".
 
-![The cost tab of the usage page: total, each provider's share, the daily cost chart, totals and the per-model breakdown (sample data)](docs/usage.png)
+![The cost tab of the usage page: total, each provider's share and the daily cost chart, with totals and a per-model breakdown further down (sample data)](docs/menubar-usage.png)
 
 ## Install with an agent
 
