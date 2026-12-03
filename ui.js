@@ -73,7 +73,7 @@ function useSettingRows(t) {
     {
       key: "trayTheme",
       title: t("菜单栏图标", "Menu bar icon"),
-      description: t("自动跟着 T3 窗口的深浅色。", "Auto follows the T3 window’s appearance."),
+      description: t("自动跟着菜单栏（Windows 上是任务栏）的深浅色。", "Auto follows the menu bar’s (on Windows, the taskbar’s) appearance."),
       value: theme,
       options: [{ id: "auto", label: t("自动", "Auto") }, { id: "dark", label: t("深色", "Dark") }, { id: "light", label: t("浅色", "Light") }],
     },

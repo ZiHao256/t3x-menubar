@@ -20,19 +20,11 @@ function apply(spec) {
   });
 }
 
-// 菜单栏图标用标志的深色版还是浅色版：设置里选了就按它；“自动”跟着外观（T3 主题设成跟随系统时就是系统的深浅色）
-const darkQuery = globalThis.matchMedia?.("(prefers-color-scheme: dark)") ?? null;
-const trayTheme = (pref) => (pref === "dark" || pref === "light" ? pref : darkQuery?.matches === false ? "light" : "dark");
-const subscribeScheme = (fn) => {
-  darkQuery?.addEventListener("change", fn);
-  return () => darkQuery?.removeEventListener("change", fn);
-};
-
 // 右键菜单 / 没有会话视图时的菜单：点了主进程会把 T3 窗口提到前面，扩展不用处理
 const openItem = () => ({ id: "open", label: host.t("打开 T3 Code", "Open T3 Code") });
 // 没有会话视图时：点图标是原生菜单
 const detachedSpec = () => ({
-  icon: drawTrayIcon(null, "", trayTheme(host.storage.get("trayTheme", "auto"))),
+  icon: trayIcon(host.storage.get("trayTheme", "auto")), // 自动时宿主按菜单栏、任务栏的深浅挑，变了宿主重画
   template: false,
   tooltip: host.t("打开一个会话后，这里会列出会话", "Open a thread to list threads here"),
   items: [openItem(), { id: "hint", label: host.t("打开一个会话后，这里会列出会话", "Open a thread to list threads here"), disabled: true, separatorBefore: true }],
@@ -109,8 +101,7 @@ function MenuBarSync() {
   const all = React.useMemo(() => listThreads(shown, now, prefs.showDone, sort), [shown, now, prefs.showDone, sort]);
   const state = menuBarState(all);
   const list = React.useMemo(() => all.slice(0, MAX_ROWS), [all]);
-  React.useSyncExternalStore(subscribeScheme, () => darkQuery?.matches ?? true); // 外观变了重画图标
-  const theme = trayTheme(host.storage.use("trayTheme", "auto"));
+  const theme = host.storage.use("trayTheme", "auto");
   const look = trayLook(state, { pill: prefs.pill, t, theme, label: (kind) => statusText({ kind }, now, t).label });
   React.useEffect(() => {
     clearTimeout(detachTimer);
@@ -156,13 +147,10 @@ const MenuBarSlot = ({ embedded }) => (embedded ? null : h(MenuBarSync));
 apply(detachedSpec());
 host.register("chat.overlay", MenuBarSlot);
 host.settings(SettingsBody);
-// 原生菜单时没有组件在听：改了图标深浅设置、换了外观要自己重画（有会话视图时 MenuBarSync 会重画）
-const redrawDetached = () => detached && apply(detachedSpec());
-host.storage.subscribe("trayTheme", redrawDetached);
-darkQuery?.addEventListener("change", redrawDetached);
+// 原生菜单时没有组件在听：改了图标深浅设置要自己重画（有会话视图时 MenuBarSync 会重画）
+host.storage.subscribe("trayTheme", () => detached && apply(detachedSpec()));
 
 return () => {
   disposed = true;
   clearTimeout(detachTimer);
-  darkQuery?.removeEventListener("change", redrawDetached);
 };

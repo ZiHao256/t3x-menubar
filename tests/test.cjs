@@ -22,9 +22,9 @@ const test = (name, fn) => queue.push([name, fn]);
 
 const th = (id, more = {}) => ({ environmentId: "env", threadId: id, projectId: "p1", title: `会话 ${id}`, running: false, needs: null, lastError: null, archived: false, updatedAt: iso(0), ...more });
 
-test("清单：apiVersion 8（行里标环境用 host.t3），声明的文件都在，附了第三方许可", () => {
+test("清单：apiVersion 9（状态点、胶囊交给宿主按平台画），声明的文件都在，附了第三方许可", () => {
   const m = JSON.parse(read("plugin.json"));
-  assert.equal(m.apiVersion, 8);
+  assert.equal(m.apiVersion, 9);
   assert.deepEqual(m.permissions, ["ui", "agent", "tray", "t3-internals"]);
   for (const f of [...m.entries.web, ...m.entries.styles]) assert(fs.existsSync(path.join(ROOT, f)), f);
   assert.equal(m.entries.web.at(-1), "web.js");
@@ -234,43 +234,35 @@ function fakeDoc(log) {
   };
 }
 
-test("菜单栏图标：标志 + 状态圆点，要你处理时加胶囊；深浅两版；宽度不超上限、同样的不重画", () => {
+test("菜单栏图标：标志深浅两版各画一次；自动时两版都交给宿主挑，选了就只给那一版", () => {
   const log = [];
   const doc = fakeDoc(log);
-  const idle = icon.drawTrayIcon(null, "", "dark", doc);
-  assert.deepEqual(log.filter(([k]) => k === "png"), [["png", icon.ICON_H, icon.ICON_H]], "没事时只有方块");
-  assert(!log.some(([k, v]) => k === "fillStyle" && Object.values(icon.TRAY_COLORS).includes(v)), "没事时不画圆点");
+  const dark = icon.logoIcon("dark", doc);
+  assert.deepEqual(log.filter(([k]) => k === "png"), [["png", icon.ICON_H, icon.ICON_H]]);
   assert(log.some(([k, v]) => k === "fillStyle" && v === icon.LOGO_THEMES.dark.bg) && log.some(([k, v]) => k === "fillStyle" && v === "#f59e0b"), "深色版：深底，一片琥珀色花瓣");
-  assert.equal(icon.drawTrayIcon(null, "", "dark", doc), idle);
+  assert(!log.some(([k, v]) => k === "fillStyle" && Object.values(icon.TRAY_COLORS).includes(v)), "状态点由宿主画");
   log.length = 0;
-  assert.notEqual(icon.drawTrayIcon(null, "", "light", doc), undefined);
+  const light = icon.logoIcon("light", doc);
   assert(log.some(([k, v]) => k === "fillStyle" && v === icon.LOGO_THEMES.light.bg) && !log.some(([k, v]) => k === "fillStyle" && v === icon.LOGO_THEMES.dark.petal), "浅色版另画一张：浅底深花瓣");
   log.length = 0;
-  icon.drawTrayIcon("approval", "待批准 2", "dark", doc);
-  assert.deepEqual(log.filter(([k]) => k === "png"), [["png", icon.ICON_H + 6 + 5 * 13 + 24, icon.ICON_H]]);
-  assert(log.filter(([k, v]) => k === "fillStyle" && v === icon.TRAY_COLORS.approval).length === 2, "圆点和胶囊都是状态色");
-  assert.deepEqual(log.find(([k]) => k === "fillText").slice(0, 2), ["fillText", "待批准 2"]);
-  log.length = 0;
-  icon.drawTrayIcon("failed", "很长".repeat(40), "dark", doc);
-  assert.equal(log.find(([k]) => k === "png")[1], icon.ICON_MAX_W);
+  assert.deepEqual(icon.trayIcon("auto", doc), { onDark: dark, onLight: light });
+  assert.deepEqual([icon.trayIcon("dark", doc), icon.trayIcon("light", doc)], [dark, light]);
+  assert.deepEqual(log, [], "同样的不重画");
 });
 
-test("菜单栏图标：要你处理时画胶囊（同一种不止一个加个数），关掉胶囊或只是在跑时个数写在旁边", () => {
-  const opts = { pill: true, t, label: (k) => bar.statusText({ kind: k }, NOW, t).label };
-  const capsule = (state, o = opts) => {
-    const log = [];
-    const look = icon.trayLook(state, o, fakeDoc(log));
-    return { ...look, text: log.find(([k]) => k === "fillText")?.[1] ?? null };
-  };
-  const idle = capsule({ top: null, topCount: 0, attention: false, count: 0, running: 0 });
-  assert.deepEqual([idle.template, idle.title, idle.tooltip, idle.text], [false, "", "没有要处理的会话", null]);
-  const one = capsule({ top: "approval", topCount: 1, attention: true, count: 2, running: 1 });
-  assert.deepEqual([one.title, one.tooltip, one.text], ["", "2 个等你处理 · 1 个运行中", "待批准"], "一个等批准、一个出错：胶囊只写最急的那种");
-  assert.equal(capsule({ top: "input", topCount: 3, attention: true, count: 3, running: 0 }).text, "待回答 3");
-  const off = capsule({ top: "input", topCount: 3, attention: true, count: 3, running: 0 }, { ...opts, pill: false });
-  assert.deepEqual([off.title, off.text], ["3", null]);
-  const running = capsule({ top: "working", topCount: 2, attention: false, count: 0, running: 2 });
-  assert.deepEqual([running.title, running.text], ["2", null], "在跑不画胶囊，个数写在旁边");
+test("菜单栏图标：状态色交给宿主，要你处理时带胶囊的字（同一种不止一个加个数），关掉胶囊或只是在跑时个数写在旁边", () => {
+  const opts = { pill: true, t, theme: "auto", label: (k) => bar.statusText({ kind: k }, NOW, t).label };
+  const look = (state, o = opts) => icon.trayLook(state, o, fakeDoc([]));
+  const idle = look({ top: null, topCount: 0, attention: false, count: 0, running: 0 });
+  assert.deepEqual([idle.template, idle.status, idle.title, idle.tooltip, Object.keys(idle.icon)], [false, null, "", "没有要处理的会话", ["onDark", "onLight"]]);
+  const one = look({ top: "approval", topCount: 1, attention: true, count: 2, running: 1 });
+  assert.deepEqual([one.status, one.title, one.tooltip], [{ color: icon.TRAY_COLORS.approval, text: "待批准" }, "", "2 个等你处理 · 1 个运行中"], "一个等批准、一个出错：胶囊只写最急的那种");
+  assert.deepEqual(look({ top: "input", topCount: 3, attention: true, count: 3, running: 0 }).status, { color: icon.TRAY_COLORS.input, text: "待回答 3" });
+  const off = look({ top: "input", topCount: 3, attention: true, count: 3, running: 0 }, { ...opts, pill: false });
+  assert.deepEqual([off.title, off.status.text], ["3", ""]);
+  const running = look({ top: "working", topCount: 2, attention: false, count: 0, running: 2 });
+  assert.deepEqual([running.title, running.status], ["2", { color: icon.TRAY_COLORS.working, text: "" }], "在跑只有状态点，个数写在旁边");
+  assert.equal(typeof look({ top: null, topCount: 0, attention: false, count: 0, running: 0 }, { ...opts, theme: "light" }).icon, "string");
 });
 
 // ---------- 整包脚本：按宿主的方式拼起来跑，用一个只渲染一遍的假 React 画出各页 ----------
@@ -359,11 +351,11 @@ test("整包：在宿主包装里跑，先放“打开 T3 Code”菜单（图标
   assert.equal(typeof calls.settings, "function");
   await Promise.resolve();
   assert.deepEqual(calls.set[0].items.map((i) => i.label), ["打开 T3 Code", "打开一个会话后，这里会列出会话"]);
-  assert.deepEqual([calls.set[0].popover, calls.set[0].template, calls.set[0].icon.startsWith("data:image/png")], [undefined, false, true]);
-  canvas.length = 0;
+  assert.deepEqual([calls.set[0].popover, calls.set[0].template, calls.set[0].status, calls.set[0].icon.onDark.startsWith("data:image/png")], [undefined, false, undefined, true], "自动：两版都给宿主");
+  assert(canvas.some(([k, v]) => k === "fillStyle" && v === icon.LOGO_THEMES.light.bg), "标志是包里画的");
   store.trayTheme = "light";
   subs.trayTheme.forEach((fn) => fn());
-  assert(canvas.some(([k, v]) => k === "fillStyle" && v === icon.LOGO_THEMES.light.bg), "原生菜单时改成浅色也重画图标");
+  assert.equal(calls.set.at(-1).icon, calls.set[0].icon.onLight, "原生菜单时改成浅色也重画图标");
   out();
 });
 
@@ -397,7 +389,7 @@ test("整包：会话视图里画出小窗，菜单栏带胶囊和小窗大小�
   assert(html.includes('data-receded="true"'), "没事的、在跑的标题调暗");
   for (const fn of effects) fn();
   const spec = calls.set.at(-1);
-  assert.deepEqual([spec.template, spec.popover.width, spec.items[0].id, spec.icon.startsWith("data:image/png")], [false, 320, "open", true]);
+  assert.deepEqual([spec.template, spec.popover.width, spec.items[0].id, spec.icon.onDark.startsWith("data:image/png"), spec.status], [false, 320, "open", true, { color: icon.TRAY_COLORS.approval, text: "待批准" }]);
   assert.equal(calls.replies, 1);
   const sets = calls.set.length;
   subs.trayTheme.forEach((fn) => fn());
