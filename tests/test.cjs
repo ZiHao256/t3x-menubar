@@ -401,7 +401,24 @@ test("整包：会话视图里画出小窗，菜单栏带胶囊和小窗大小�
 });
 
 const VIEWS = WEB.filter((f) => f !== "web.js");
-const TAIL = "\n;return { ThreadRow, ThreadsView, UsageNumbers, UsageData, LimitsTab, UsageScreen, SettingsBody };";
+const TAIL = "\n;return { ThreadRow, ThreadsView, UsageNumbers, UsageData, LimitsTab, UsageScreen, SettingsBody, loadLimits };";
+
+test("限制页模块：先找 T3 0.1.14 的，不存在、或者没有那个导出时找 0.1.13 的，都没有就报最后一个错", async () => {
+  const { out } = loadBundle({ files: VIEWS, tail: TAIL });
+  const New = () => null;
+  const Old = () => null;
+  const tried = [];
+  const from = (modules) => async (src) => {
+    tried.push(src);
+    if (!(src in modules)) throw new Error(`404 ${src}`);
+    return modules[src];
+  };
+  assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-COS1nskb.js": { a: New } }))).default, New);
+  assert.deepEqual(tried, ["/assets/UsageAccessDialog-COS1nskb.js"], "0.1.14 找到就不再试旧的");
+  assert.equal((await out.loadLimits(from({ "/assets/UsageLimits-Dc1W_G1R.js": { r: Old } }))).default, Old);
+  assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-COS1nskb.js": { b: New }, "/assets/UsageLimits-Dc1W_G1R.js": { r: Old } }))).default, Old);
+  await assert.rejects(out.loadLimits(from({})), /404 \/assets\/UsageLimits-Dc1W_G1R\.js/);
+});
 
 test("会话列表：其他环境里同 id 的会话拿不到本机那条的回复", () => {
   const { out } = loadBundle({ files: VIEWS, tail: TAIL });
@@ -444,7 +461,7 @@ test("用量页：费用、Token、额度、读取中、出错和没数据", () 
   const screen = render(createElement(out.UsageScreen, { environmentIds: ["env", "vps"], now: NOW, onBack: () => {} }));
   for (const s of ["用量", "额度", "费用", "Token", 'data-t3="usage-limits"']) assert(screen.includes(s), s);
   assert.deepEqual([[...calls.limitsProps.selectedEnvironmentIds], calls.limitsProps.hiddenProviders.size, calls.limitsProps.now], [["env", "vps"], 0, NOW], "额度用 T3 自己的限制页，只给设置里没关掉的环境");
-  assert(calls.lazy.some((src) => src.includes('import("/assets/UsageLimits-Dc1W_G1R.js")') && src.includes("m.r")), "直接 import T3 的限制页模块");
+  assert(calls.lazy.some((src) => src.includes("loadLimits()")), "额度页按需加载 T3 的限制页模块");
   const limitsTab = out.LimitsTab({ environmentIds: ["env"], now: NOW });
   const click = (target) => {
     const e = { target, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };

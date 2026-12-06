@@ -179,9 +179,27 @@ function UsageData({ range, metric, environmentIds }) {
 }
 
 const NO_HIDDEN_PROVIDERS = new Set(); // T3 的限制页用它当 memo 依赖：每次给同一个
-// T3 0.1.13 用量页的「限制」页组件（UsageLimits 模块导出的 r）。直接 import T3 自己的模块，拿到的和 T3 用的是同一个实例；
-// 文件名和导出名跟着 T3 版本变，T3 升级时这里要跟着改。打开额度页时才加载
-const T3UsageLimits = React.lazy(() => import("/assets/UsageLimits-Dc1W_G1R.js").then((m) => ({ default: m.r })));
+// T3 用量页的「限制」页组件（参数 { selectedEnvironmentIds, hiddenProviders, now }）在哪个模块、叫什么。直接 import T3 自己的模块，
+// 拿到的和 T3 用的是同一个实例；文件名带哈希、导出名是压缩后的字母，都跟着 T3 版本变，T3 升级时在最前面加一行。
+// 按顺序试，前一个不存在就试下一个，新旧 T3 都能用。打开额度页时才加载
+const LIMITS_MODULES = [
+  ["/assets/UsageAccessDialog-COS1nskb.js", "a"], // T3 0.1.14
+  ["/assets/UsageLimits-Dc1W_G1R.js", "r"], // T3 0.1.13
+];
+async function loadLimits(load = (src) => import(src)) {
+  let last;
+  for (const [src, name] of LIMITS_MODULES) {
+    try {
+      const m = await load(src);
+      if (typeof m[name] === "function") return { default: m[name] };
+      last = new Error(`${src} 里没有 ${name}`);
+    } catch (error) {
+      last = error;
+    }
+  }
+  throw last;
+}
+const T3UsageLimits = React.lazy(() => loadLimits());
 
 // T3 限制页里的条（.cursor-pointer）悬停、点击会弹出账号详情：弹框挂在 T3 主窗口的 body 上，不在小窗里（会“飞”到主窗口）。
 // 悬停由 panel.css 的 pointer-events: none 挡掉，这里挡键盘回车触发的点击

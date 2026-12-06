@@ -2,7 +2,7 @@
   "id": "menubar",
   "apiVersion": 9,
   "name": "菜单栏会话",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "菜单栏（Windows 上是任务栏通知区域）上的会话面板（版式参考 t3code-bar）：图标右下角是优先级最高那种状态的颜色，要你处理时旁边显示状态胶囊；点开列出会话，悬停看最后回复、点一下打开；还能看费用、Token 和额度。",
   "author": "t3-extensions",
   "repository": "https://github.com/ZiHao256/t3x-menubar",
