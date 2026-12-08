@@ -403,7 +403,7 @@ test("整包：会话视图里画出小窗，菜单栏带胶囊和小窗大小�
 const VIEWS = WEB.filter((f) => f !== "web.js");
 const TAIL = "\n;return { ThreadRow, ThreadsView, UsageNumbers, UsageData, LimitsTab, UsageScreen, SettingsBody, loadLimits };";
 
-test("限制页模块：先找 T3 0.1.14 的，不存在、或者没有那个导出时找 0.1.13 的，都没有就报最后一个错", async () => {
+test("限制页模块：从新到旧找（0.1.15、0.1.14、0.1.13），不存在、或者没有那个导出时找下一个，都没有就报最后一个错", async () => {
   const { out } = loadBundle({ files: VIEWS, tail: TAIL });
   const New = () => null;
   const Old = () => null;
@@ -413,8 +413,9 @@ test("限制页模块：先找 T3 0.1.14 的，不存在、或者没有那个导
     if (!(src in modules)) throw new Error(`404 ${src}`);
     return modules[src];
   };
-  assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-COS1nskb.js": { a: New } }))).default, New);
-  assert.deepEqual(tried, ["/assets/UsageAccessDialog-COS1nskb.js"], "0.1.14 找到就不再试旧的");
+  assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-f_soc5Ox.js": { a: New } }))).default, New);
+  assert.deepEqual(tried, ["/assets/UsageAccessDialog-f_soc5Ox.js"], "0.1.15 找到就不再试旧的");
+  assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-COS1nskb.js": { a: New } }))).default, New, "0.1.14 也能用");
   assert.equal((await out.loadLimits(from({ "/assets/UsageLimits-Dc1W_G1R.js": { r: Old } }))).default, Old);
   assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-COS1nskb.js": { b: New }, "/assets/UsageLimits-Dc1W_G1R.js": { r: Old } }))).default, Old);
   await assert.rejects(out.loadLimits(from({})), /404 \/assets\/UsageLimits-Dc1W_G1R\.js/);

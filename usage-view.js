@@ -183,6 +183,7 @@ const NO_HIDDEN_PROVIDERS = new Set(); // T3 的限制页用它当 memo 依赖�
 // 拿到的和 T3 用的是同一个实例；文件名带哈希、导出名是压缩后的字母，都跟着 T3 版本变，T3 升级时在最前面加一行。
 // 按顺序试，前一个不存在就试下一个，新旧 T3 都能用。打开额度页时才加载
 const LIMITS_MODULES = [
+  ["/assets/UsageAccessDialog-f_soc5Ox.js", "a"], // T3 0.1.15
   ["/assets/UsageAccessDialog-COS1nskb.js", "a"], // T3 0.1.14
   ["/assets/UsageLimits-Dc1W_G1R.js", "r"], // T3 0.1.13
 ];
