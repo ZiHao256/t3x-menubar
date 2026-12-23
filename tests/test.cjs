@@ -92,6 +92,18 @@ test("状态：批准 > 回答 > 限额 > 等待 > 运行 > 出错 > 完成 > �
   assert.deepEqual(bar.threadStatus(th("x", { running: true, runStartedAt: iso(5 * MIN) }), NOW), { kind: "working", since: NOW - 5 * MIN });
 });
 
+test("出错：最后一轮失败、之后打开过就不再算（和 T3 侧栏一样）；没看过、看过之后又失败、不是这一轮失败的错误还算", () => {
+  const failed = { lastError: "boom", lastRunStatus: "failed", lastRunCompletedAt: iso(HOUR) };
+  const k = (more) => bar.threadStatus(th("x", { ...failed, ...more }), NOW)?.kind ?? null;
+  assert.equal(k(), "failed");
+  assert.equal(k({ lastVisitedAt: iso(2 * HOUR) }), "failed", "看过之后又失败");
+  assert.equal(k({ lastVisitedAt: iso(MIN) }), "settled");
+  assert.equal(k({ lastVisitedAt: iso(HOUR) }), "settled", "失败时正开着");
+  assert.equal(k({ lastVisitedAt: iso(MIN), lastRunCompletedAt: null }), "failed", "不知道什么时候失败的");
+  assert.equal(k({ lastVisitedAt: iso(MIN), lastRunStatus: "completed" }), "failed", "会话本身的错误，不是这一轮失败");
+  assert.equal(k({ lastVisitedAt: iso(MIN), snoozedUntil: iso(-HOUR) }), null, "看过再设稍后提醒：不列");
+});
+
 test("完成：24 小时内跑完、之后没看过才算，否则是 settled；showDone 关掉也是 settled", () => {
   const done = { lastRunStatus: "completed", lastRunCompletedAt: iso(HOUR) };
   const k = (more, showDone) => bar.threadStatus(th("x", more), NOW, showDone).kind;

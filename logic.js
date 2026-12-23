@@ -80,17 +80,19 @@ function threadStatus(th, now, showDone = true) {
   if (!th || th.archived || th.settled || th.child) return null;
   if (th.needs === "approval") return { kind: "approval" };
   if (th.needs === "input") return { kind: "input" };
+  const done = ms(th.lastRunCompletedAt);
+  const seen = ms(th.lastVisitedAt);
+  // T3 打开过会话后 lastError 还在，要自己比（T3 侧栏也是这么比的）；不是这一轮失败的错误一直算
+  const error = th.lastRunStatus === "failed" && done !== null && seen !== null && seen >= done ? null : th.lastError;
   // shortcut: 出错就算“又要你处理”，不比较出错和设稍后提醒的先后；T3 把 snoozedAt 交出来后再按它比
   const snoozed = ms(th.snoozedUntil);
-  if (snoozed !== null && snoozed > now && !th.lastError) return null;
+  if (snoozed !== null && snoozed > now && !error) return null;
   const reset = ms(th.limitResetAt);
   if (reset !== null && reset > now) return { kind: "limited", until: reset };
   if (RUN_WAITING.has(th.runStatus)) return { kind: "waiting" };
   if (th.running || RUN_ACTIVE.has(th.runStatus)) return { kind: "working", since: ms(th.runStartedAt) };
-  if (th.lastError) return { kind: "failed", error: String(th.lastError) };
+  if (error) return { kind: "failed", error: String(error) };
   if (showDone && th.lastRunStatus === "completed") {
-    const done = ms(th.lastRunCompletedAt);
-    const seen = ms(th.lastVisitedAt);
     if (done !== null && now - done < DONE_FRESH_MS && (seen === null || seen < done)) return { kind: "done", at: done };
   }
   return { kind: "settled", at: ms(th.updatedAt) };
