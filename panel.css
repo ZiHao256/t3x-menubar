@@ -18,6 +18,7 @@
 .t3x-mb-project-line, .t3x-mb-branch-line, .t3x-mb-title-line { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .t3x-mb-project-line { color: var(--thread-2nd); font-size: 12.5px; }
 .t3x-mb-project-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t3x-mb-side { flex-shrink: 0; margin-left: -3px; white-space: nowrap; }
 .t3x-mb-project-line time { margin-left: auto; color: var(--thread-2nd); font-size: 10px; white-space: nowrap; }
 .t3x-mb-badge { display: grid; place-items: center; width: 16px; height: 16px; flex: 0 0 16px; border-radius: 4px; overflow: hidden; font: bold 8.25px ui-monospace, Menlo, monospace; letter-spacing: -.4px; }
 .t3x-mb-env { position: relative; display: grid; place-items: center; flex: 0 0 14px; width: 14px; height: 14px; color: var(--thread-2nd); }

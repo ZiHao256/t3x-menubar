@@ -104,6 +104,42 @@ test("出错：最后一轮失败、之后打开过就不再算（和 T3 侧栏�
   assert.equal(k({ lastVisitedAt: iso(MIN), snoozedUntil: iso(-HOUR) }), null, "看过再设稍后提醒：不列");
 });
 
+test("侧聊：等你处理、在忙、出错、跑完没看过才列；其他子会话照旧不列", () => {
+  const k = (more) => bar.threadStatus(th("s", { child: true, sideChat: true, ...more }), NOW)?.kind ?? null;
+  const done = { lastRunStatus: "completed", lastRunCompletedAt: iso(HOUR) };
+  const failed = { lastError: "boom", lastRunStatus: "failed", lastRunCompletedAt: iso(HOUR) };
+  assert.equal(k({ running: true }), "working");
+  assert.equal(k({ runStatus: "queued" }), "waiting");
+  assert.equal(k({ limitResetAt: iso(-HOUR) }), "limited");
+  assert.equal(k(failed), "failed");
+  assert.equal(k(done), "done");
+  assert.equal(k({ ...failed, lastVisitedAt: iso(MIN) }), null, "看过的出错不列");
+  assert.equal(k({ ...done, lastVisitedAt: iso(MIN) }), null, "看过的完成不列");
+  assert.equal(k({}), null, "没事的不列");
+  assert.equal(k({ needs: "approval", running: true }), "approval");
+  assert.equal(k({ needs: "input", running: true }), "input");
+  assert.equal(k({ running: true, archived: true }), null);
+  assert.equal(k({ running: true, sideChat: undefined }), null, "子代理、委派出来的");
+});
+
+test("侧聊等你处理：算在侧聊那行，从主会话那行拿掉；拿不准是不是只有侧聊在等时主会话照旧提示，不丢提醒", () => {
+  const main = th("m", { needs: "approval" }); // T3 已经把子会话的算进来了
+  const kid = (id, needs, more) => th(id, { child: true, needs, ...more });
+  const family = { s: { sideChat: true, parent: "env\nm" }, s2: { sideChat: true, parent: "env\nm" }, g: { sideChat: false, parent: "env\nm" }, sg: { sideChat: false, parent: "env\ns" } };
+  const split = (threads, own = null) => bar.splitSideChats(threads, (x) => family[x.threadId] ?? null, () => own).map((x) => [x.threadId, x.needs, x.sideChat === true]);
+  const mainNeeds = (kids, own) => split([main, ...kids], own)[0][1];
+  assert.deepEqual(split([main, kid("s", "approval")]), [["m", null, false], ["s", "approval", true]]);
+  assert.deepEqual(split([main, kid("s", "input"), kid("s2", "approval")]), [["m", null, false], ["s", "input", true], ["s2", "approval", true]]);
+  assert.deepEqual(split([main, kid("s", "approval"), kid("sg", "approval")]), [["m", null, false], ["s", "approval", true], ["sg", "approval", false]], "侧聊的子代理在等：算侧聊的");
+  assert.equal(mainNeeds([kid("s", "approval")], "input"), "input", "主会话自己也在等你回答");
+  assert.equal(mainNeeds([kid("s", null), kid("g", "approval")]), "approval", "不是侧聊在等");
+  assert.equal(mainNeeds([kid("s", "input"), kid("g", "approval")]), "approval", "子代理也在等，它没有自己的行");
+  assert.equal(mainNeeds([kid("s", "input"), kid("x", "approval")]), "approval", "有在等的子会话还没读出来");
+  assert.equal(bar.splitSideChats([main, kid("s", "approval")], (x) => family[x.threadId], () => undefined)[0].needs, "approval", "主会话的数据读不出来");
+  for (const gone of [{ settled: true }, { archived: true }]) assert.equal(mainNeeds([kid("s", "approval", gone)]), "approval", "侧聊收尾、归档了，没有自己的行");
+  assert.equal(split([th("m", { environmentId: "vps", needs: "approval" }), kid("s", "approval")])[0][1], "approval", "别的环境里同 id 的不动");
+});
+
 test("完成：24 小时内跑完、之后没看过才算，否则是 settled；showDone 关掉也是 settled", () => {
   const done = { lastRunStatus: "completed", lastRunCompletedAt: iso(HOUR) };
   const k = (more, showDone) => bar.threadStatus(th("x", more), NOW, showDone).kind;
@@ -319,7 +355,7 @@ const ENVIRONMENTS = new Map([
   ["vps", { entry: { target: { _tag: "RelayConnectionTarget", label: "VPS" } } }],
 ]);
 
-function loadBundle({ files, tail = "", usage = null, threads = [], providers = [], details = {}, environments = ENVIRONMENTS }) {
+function loadBundle({ files, tail = "", usage = null, threads = [], providers = [], details = {}, environments = ENVIRONMENTS, shells = {} }) {
   const effects = [];
   const calls = { set: [], register: [], settings: null, replies: 0, opened: [] };
   const store = {};
@@ -339,7 +375,8 @@ function loadBundle({ files, tail = "", usage = null, threads = [], providers = 
       open: (x) => calls.opened.push(x),
     },
     t3: {
-      atoms: { environments: { presentationsAtom: PRESENTATIONS, providersByEnvironmentAtom: PROVIDERS_BY_ENV }, threadState: (env, id) => ({ threadState: `${env}\n${id}` }) },
+      atoms: { environments: { presentationsAtom: PRESENTATIONS, providersByEnvironmentAtom: PROVIDERS_BY_ENV }, threads: { threadShellAtom: (ref) => ({ shell: `${ref.environmentId}\n${ref.threadId}` }) }, threadState: (env, id) => ({ threadState: `${env}\n${id}` }) },
+      get: (atom) => shells[atom.shell] ?? null,
       useAtom: (atom) => (atom === PRESENTATIONS ? environments : atom === PROVIDERS_BY_ENV ? new Map([["env", providers]]) : atom?.threadState ? details[atom.threadState] : undefined),
     },
     tray: { set: async (spec) => calls.set.push(spec), Popover: ({ children }) => children, usePopover: () => ({ open: true, close: async () => {}, resize: async () => {} }) },
@@ -410,6 +447,23 @@ test("整包：会话视图里画出小窗，菜单栏带胶囊和小窗大小�
   other.store.hiddenEnvironments = ["vps"];
   const hiddenHtml = render(createElement(other.calls.register[0][1], { embedded: false }));
   assert(!hiddenHtml.includes("远端会话") && hiddenHtml.includes("修登录"), "设置里关掉的环境不列会话");
+});
+
+test("整包：侧聊单独一行，标上“侧聊”，待批准显示在它那行；子代理、还认不出的不列", () => {
+  const threads = [
+    th("m", { title: "主会话", running: true, needs: "approval" }),
+    th("s", { title: "顺便问一下", running: true, child: true, needs: "approval" }),
+    th("g", { title: "子代理会话", running: true, child: true }),
+    th("n", { title: "还没读出来的", running: true, child: true }),
+  ];
+  const shells = { "env\nm": { lineage: { parentThreadId: null }, hasPendingApprovals: false, hasPendingUserInput: false, pendingSubagentRequest: "approval" }, "env\ns": { lineage: { relationshipToParent: "fork", sideChat: true, parentThreadId: "m" } }, "env\ng": { lineage: { relationshipToParent: "subagent", parentThreadId: "m" } } };
+  const { calls } = loadBundle({ files: WEB, threads, shells });
+  const html = render(createElement(calls.register[0][1], { embedded: false }));
+  assert(html.includes("主会话") && html.includes("顺便问一下"));
+  assert(!html.includes("子代理会话") && !html.includes("还没读出来的"));
+  assert.equal(html.split('<span class="t3x-mb-side">· 侧聊</span>').length - 1, 1, "只标侧聊那行；单独一个元素，项目名太长时不会被截掉");
+  assert.equal(html.split("待批准").length - 1, 1, "主会话那行不重复提示");
+  assert(html.indexOf("顺便问一下") < html.indexOf("主会话"), "等你批准的侧聊排在在跑的主会话前面");
 });
 
 const VIEWS = WEB.filter((f) => f !== "web.js");

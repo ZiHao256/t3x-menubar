@@ -80,6 +80,25 @@ function Panel({ list, projects, envs, providersByEnv, usage, replies, now, pref
   );
 }
 
+// 宿主只说是子会话（child）、把子会话在等你也算进 needs：是不是侧聊、上级是谁、会话自己在等什么，要看 T3 的会话数据
+const shellOf = ({ environmentId, threadId }) => host.t3.get(host.t3.atoms.threads.threadShellAtom({ environmentId, threadId }));
+const ownNeeds = (th) => {
+  const s = shellOf(th);
+  if (!s) return undefined;
+  return s.hasPendingApprovals === true ? "approval" : s.hasPendingUserInput === true ? "input" : null;
+};
+const families = new Map(); // 侧聊和上级不会变，读到一次就记住
+function familyOf(th) {
+  const key = rowKey(th);
+  if (!families.has(key)) {
+    const s = shellOf(th);
+    if (!s) return null; // 还没读出来，会话列表再变时重新看
+    const parentId = s.lineage?.parentThreadId;
+    families.set(key, { sideChat: s.lineage?.sideChat === true, parent: rowKey(parentId ? { environmentId: th.environmentId, threadId: parentId } : s.delegatedFrom ?? {}) });
+  }
+  return families.get(key);
+}
+
 const NO_REPLIES = {};
 const NO_HIDDEN = [];
 
@@ -88,7 +107,8 @@ function MenuBarSync() {
   const t = host.t;
   const now = useNow(30_000);
   const prefs = usePrefs();
-  const threads = host.agent.useThreads({ allEnvironments: true }); // 和 T3 侧栏一样列所有环境的
+  const allThreads = host.agent.useThreads({ allEnvironments: true }); // 和 T3 侧栏一样列所有环境的
+  const threads = React.useMemo(() => splitSideChats(allThreads, familyOf, ownNeeds), [allThreads]);
   const projects = host.agent.useProjects({ allEnvironments: true });
   const popover = host.tray.usePopover();
   const sort = host.storage.use("sort", "status");

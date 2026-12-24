@@ -63,6 +63,7 @@ function ThreadRow({ item, project, env, provider, selected, expanded, reply, no
         h(ProjectBadge, { project, fallback: th.title }),
         th.pinned ? h(Pin) : null,
         h("span", { className: "t3x-mb-project-title" }, project?.scratch ? t("无项目", "No project") : project?.title ?? ""),
+        th.sideChat ? h("span", { className: "t3x-mb-side" }, t("· 侧聊", "· Side chat")) : null,
         status.kind === "settled"
           ? h("time", null, st.detail)
           : h("span", { className: cx("t3x-mb-status", `t3x-mb-s-${status.kind}`), title: status.kind === "failed" ? status.error : undefined }, h(Icon, { name: status.kind }), st.label, st.detail ? h("small", null, st.detail) : null),

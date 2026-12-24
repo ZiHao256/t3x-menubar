@@ -73,11 +73,36 @@ const ms = (iso) => {
 };
 
 /**
- * 一个会话现在是什么状态；归档、收尾了的、稍后提醒中的、子会话（子代理、侧聊、委派出来的）返回 null（T3 侧栏和 t3code-bar 都不列，
+ * 认出侧聊（标上 sideChat），并把它们的“等你处理”从主会话那行拿掉：T3 把子会话的待批准、待回答都算到上级会话头上，侧聊有自己的一行，不用再算一次。
+ * familyOf(th)：子会话的 { sideChat, parent: 上级的 rowKey }，还没读出来是 null；ownNeeds(th)：会话自己（不含子会话）在等什么，读不出来是 undefined。
+ */
+// shortcut: 还有别的子会话在等、或者数据没读全时，主会话照旧提示（可能和侧聊重复，但不会漏）；T3 按会话分开给出是谁在等后再细分
+function splitSideChats(threads, familyOf, ownNeeds) {
+  const moved = new Set(); // 有侧聊在自己那行提示的上级
+  const kept = new Set(); // 有别的子会话在等的上级
+  let unknown = false;
+  const marked = threads.map((th) => {
+    if (!th.child) return th;
+    const family = familyOf(th);
+    if (th.needs && !family) unknown = true;
+    if (th.needs && family) (family.sideChat && !th.archived && !th.settled ? moved : kept).add(family.parent);
+    return family?.sideChat ? { ...th, sideChat: true } : th;
+  });
+  if (unknown) return marked;
+  return marked.map((th) => {
+    const key = rowKey(th);
+    const needs = moved.has(key) && !kept.has(key) ? ownNeeds(th) : undefined;
+    return needs === undefined ? th : { ...th, needs };
+  });
+}
+
+/**
+ * 一个会话现在是什么状态；归档、收尾了的、稍后提醒中的、子会话（子代理、委派出来的）返回 null（T3 侧栏和 t3code-bar 都不列，
  * 子会话等你时 T3 会算到它的上级会话头上），没在做什么的是 settled（标题调暗、右边写多久前）。
+ * 侧聊（sideChat，见 splitSideChats）没在做什么时返回 null，不占地方。
  */
 function threadStatus(th, now, showDone = true) {
-  if (!th || th.archived || th.settled || th.child) return null;
+  if (!th || th.archived || th.settled || (th.child && !th.sideChat)) return null;
   if (th.needs === "approval") return { kind: "approval" };
   if (th.needs === "input") return { kind: "input" };
   const done = ms(th.lastRunCompletedAt);
@@ -95,7 +120,7 @@ function threadStatus(th, now, showDone = true) {
   if (showDone && th.lastRunStatus === "completed") {
     if (done !== null && now - done < DONE_FRESH_MS && (seen === null || seen < done)) return { kind: "done", at: done };
   }
-  return { kind: "settled", at: ms(th.updatedAt) };
+  return th.sideChat ? null : { kind: "settled", at: ms(th.updatedAt) };
 }
 
 /** T3 的手动活动顺序键：有 activeOrderKey 用它；没有时按 max(创建, 取消收尾) 合成一个，新的在前（T3 entities 里的同一算法）。 */
@@ -229,4 +254,4 @@ function previewText(text, t) {
   return plain.length > 600 ? `${plain.slice(0, 599)}…` : plain;
 }
 
-if (typeof module === "object" && module.exports) module.exports = { rowKey, remoteEnvironment, environmentOptions, usageScope, lastReply, stepSelection, threadStatus, listThreads, menuBarState, duration, ago, statusText, projectBadge, previewText, MAX_ROWS, ATTENTION };
+if (typeof module === "object" && module.exports) module.exports = { rowKey, splitSideChats, remoteEnvironment, environmentOptions, usageScope, lastReply, stepSelection, threadStatus, listThreads, menuBarState, duration, ago, statusText, projectBadge, previewText, MAX_ROWS, ATTENTION };
