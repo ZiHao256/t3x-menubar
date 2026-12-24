@@ -99,6 +99,13 @@ function familyOf(th) {
   return families.get(key);
 }
 
+/** T3 的项目数据（图标、favicon、目录都在里面，宿主给的项目只有名字），给 T3 的项目图标组件用；读不到是 null。 */
+function t3Project({ environmentId, projectId }) {
+  const { snapshot } = host.t3.get(host.t3.atoms.shells.stateValueAtom(environmentId)) ?? {};
+  const project = snapshot?.value?.projects?.find((p) => p.id === projectId); // snapshot 是 Option：没有数据时没有 value
+  return project ? { ...project, environmentId } : null;
+}
+
 const NO_REPLIES = {};
 const NO_HIDDEN = [];
 
@@ -109,7 +116,8 @@ function MenuBarSync() {
   const prefs = usePrefs();
   const allThreads = host.agent.useThreads({ allEnvironments: true }); // 和 T3 侧栏一样列所有环境的
   const threads = React.useMemo(() => splitSideChats(allThreads, familyOf, ownNeeds), [allThreads]);
-  const projects = host.agent.useProjects({ allEnvironments: true });
+  const allProjects = host.agent.useProjects({ allEnvironments: true });
+  const projects = React.useMemo(() => allProjects.map((p) => ({ ...p, t3: t3Project(p) })), [allProjects]);
   const popover = host.tray.usePopover();
   const sort = host.storage.use("sort", "status");
   // 环境默认都显示；设置里关掉的环境，会话、用量、额度都不算（菜单栏图标的状态也只看显示的会话）

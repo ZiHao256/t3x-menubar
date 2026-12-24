@@ -26,6 +26,7 @@
 .t3x-mb-env::after { content: attr(data-label); position: absolute; top: calc(100% + 4px); left: -4px; z-index: 5; padding: 3px 7px; border-radius: 6px; background: var(--popover, #1f1f1f); color: var(--popover-foreground, #f5f5f5); border: 1px solid var(--border); font-size: 11.5px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; }
 .t3x-mb-env:hover::after { opacity: 1; transition-delay: .15s; }
 .t3x-mb-env svg { width: 13px; height: 13px; }
+.t3x-mb-project-icon { display: grid; flex: 0 0 16px; width: 16px; height: 16px; }
 .t3x-mb-badge.is-none { color: #9ca3af; background: transparent; }
 .t3x-mb-badge svg { width: 14px; height: 14px; }
 .t3x-mb-pin { width: 9px; height: 9px; flex-shrink: 0; color: #8b8b94; transform: rotate(-45deg); }

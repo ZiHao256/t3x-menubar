@@ -319,11 +319,16 @@ const createElement = (type, props, ...children) => ({ type, props: { ...props, 
 function fakeReact(effects, calls = {}) {
   return {
     Fragment,
+    Component: class {
+      constructor(props) {
+        this.props = props;
+      }
+    },
     Suspense: ({ children }) => children,
     // React.lazy：记下要加载的模块（不真的 import），渲染时记下 props
     lazy: (factory) => {
       calls.lazy = [...(calls.lazy ?? []), factory.toString()];
-      return (props) => ((calls.limitsProps = props), createElement("div", { "data-t3": "usage-limits" }, "T3 限制页"));
+      return (props) => ((calls.limitsProps = props), (calls.lastLazy = factory), createElement("div", { "data-t3": "usage-limits" }, "T3 限制页"));
     },
     createElement,
     useState: (init) => [typeof init === "function" ? init() : init, () => {}],
@@ -339,6 +344,16 @@ function render(node) {
   if (node === null || node === undefined || typeof node === "boolean") return "";
   if (Array.isArray(node)) return node.map(render).join("");
   if (typeof node !== "object") return String(node);
+  if (typeof node.type?.prototype?.render === "function") {
+    const c = new node.type(node.props);
+    try {
+      return render(c.render());
+    } catch (error) {
+      if (!node.type.getDerivedStateFromError) throw error;
+      c.state = node.type.getDerivedStateFromError(error);
+      return render(c.render());
+    }
+  }
   if (typeof node.type === "function") return render(node.type(node.props));
   const inner = render(node.props.children);
   if (node.type === Fragment) return inner;
@@ -355,7 +370,7 @@ const ENVIRONMENTS = new Map([
   ["vps", { entry: { target: { _tag: "RelayConnectionTarget", label: "VPS" } } }],
 ]);
 
-function loadBundle({ files, tail = "", usage = null, threads = [], providers = [], details = {}, environments = ENVIRONMENTS, shells = {} }) {
+function loadBundle({ files, tail = "", usage = null, threads = [], providers = [], details = {}, environments = ENVIRONMENTS, shells = {}, t3Projects = {}, settings = {}, modules = {} }) {
   const effects = [];
   const calls = { set: [], register: [], settings: null, replies: 0, opened: [] };
   const store = {};
@@ -375,8 +390,8 @@ function loadBundle({ files, tail = "", usage = null, threads = [], providers = 
       open: (x) => calls.opened.push(x),
     },
     t3: {
-      atoms: { environments: { presentationsAtom: PRESENTATIONS, providersByEnvironmentAtom: PROVIDERS_BY_ENV }, threads: { threadShellAtom: (ref) => ({ shell: `${ref.environmentId}\n${ref.threadId}` }) }, threadState: (env, id) => ({ threadState: `${env}\n${id}` }) },
-      get: (atom) => shells[atom.shell] ?? null,
+      atoms: { environments: { presentationsAtom: PRESENTATIONS, providersByEnvironmentAtom: PROVIDERS_BY_ENV }, shells: { stateValueAtom: (env) => ({ shellState: env }) }, server: { settingsValueAtom: (env) => ({ settingsOf: env }) }, threads: { threadShellAtom: (ref) => ({ shell: `${ref.environmentId}\n${ref.threadId}` }) }, threadState: (env, id) => ({ threadState: `${env}\n${id}` }) },
+      get: (atom) => (atom.settingsOf ? settings[atom.settingsOf] ?? null : atom.shellState && t3Projects[atom.shellState] === null ? null : atom.shellState ? { snapshot: t3Projects[atom.shellState] ? { _tag: "Some", value: { projects: t3Projects[atom.shellState] } } : { _tag: "None" } } : shells[atom.shell] ?? null),
       useAtom: (atom) => (atom === PRESENTATIONS ? environments : atom === PROVIDERS_BY_ENV ? new Map([["env", providers]]) : atom?.threadState ? details[atom.threadState] : undefined),
     },
     tray: { set: async (spec) => calls.set.push(spec), Popover: ({ children }) => children, usePopover: () => ({ open: true, close: async () => {}, resize: async () => {} }) },
@@ -384,10 +399,15 @@ function loadBundle({ files, tail = "", usage = null, threads = [], providers = 
     settings: (C) => (calls.settings = C),
     manifest: JSON.parse(read("plugin.json")),
   };
-  const code = files.map(read).join("\n;\n") + tail;
+  // import T3 的模块换成测试给的；没给的照浏览器那样失败
+  const code = files.map(read).join("\n;\n").replaceAll("import(src)", "t3Import(src)") + tail;
+  const t3Import = async (src) => {
+    if (!modules[src]) throw new Error(`404 ${src}`);
+    return modules[src];
+  };
   const timers = { setInterval: () => 0, clearInterval: () => {}, setTimeout: () => 0, clearTimeout: () => {} };
-  const run = new Function("host", "document", ...Object.keys(timers), `"use strict";\n${code}`);
-  const out = run(host, fakeDoc(canvas), ...Object.values(timers));
+  const run = new Function("host", "document", "t3Import", ...Object.keys(timers), `"use strict";\n${code}`);
+  const out = run(host, fakeDoc(canvas), t3Import, ...Object.values(timers));
   return { out, calls, effects, store, subs, canvas, providers };
 }
 
@@ -457,17 +477,18 @@ test("整包：侧聊单独一行，标上“侧聊”，待批准显示在它�
     th("n", { title: "还没读出来的", running: true, child: true }),
   ];
   const shells = { "env\nm": { lineage: { parentThreadId: null }, hasPendingApprovals: false, hasPendingUserInput: false, pendingSubagentRequest: "approval" }, "env\ns": { lineage: { relationshipToParent: "fork", sideChat: true, parentThreadId: "m" } }, "env\ng": { lineage: { relationshipToParent: "subagent", parentThreadId: "m" } } };
-  const { calls } = loadBundle({ files: WEB, threads, shells });
+  const { calls } = loadBundle({ files: WEB, threads, shells, t3Projects: { env: [{ id: "p1", title: "宿主", workspaceRoot: "/w" }], vps: null } }); // vps 读不到数据：不报错
   const html = render(createElement(calls.register[0][1], { embedded: false }));
   assert(html.includes("主会话") && html.includes("顺便问一下"));
   assert(!html.includes("子代理会话") && !html.includes("还没读出来的"));
   assert.equal(html.split('<span class="t3x-mb-side">· 侧聊</span>').length - 1, 1, "只标侧聊那行；单独一个元素，项目名太长时不会被截掉");
+  assert.equal(html.split("t3x-mb-project-icon").length - 1, 2, "两行都用 T3 的项目图标");
   assert.equal(html.split("待批准").length - 1, 1, "主会话那行不重复提示");
   assert(html.indexOf("顺便问一下") < html.indexOf("主会话"), "等你批准的侧聊排在在跑的主会话前面");
 });
 
 const VIEWS = WEB.filter((f) => f !== "web.js");
-const TAIL = "\n;return { ThreadRow, ThreadsView, UsageNumbers, UsageData, LimitsTab, UsageScreen, SettingsBody, loadLimits };";
+const TAIL = "\n;return { ThreadRow, ThreadsView, UsageNumbers, UsageData, LimitsTab, UsageScreen, SettingsBody, loadLimits, ProjectBadge, loadT3Icon, T3IconBoundary, PROVIDER_LOGOS };";
 
 test("限制页模块：从新到旧找（0.1.17、0.1.16、0.1.15、0.1.14、0.1.13），不存在、或者没有那个导出时找下一个，都没有就报最后一个错", async () => {
   const { out } = loadBundle({ files: VIEWS, tail: TAIL });
@@ -505,6 +526,57 @@ test("会话行：其他环境的会话展开时读 T3 的会话详情显示最�
   const html = row(true);
   assert(html.includes("远端的回复") && html.includes("2 分钟前") && !html.includes("本机的"));
   assert(!row(false).includes("远端的回复"), "没展开时不读");
+});
+
+const T3_ICONS = "/assets/PierreEntryIcon-CBgEP0BP.js";
+const T3Project = () => null;
+const T3Provider = { memo: true }; // 真的那个是 React.memo 包的对象，不是函数
+
+test("会话行：T3 有标志的 provider 都用标志，没有的用两个字母", async () => {
+  const CDN = "https://cdn.agentclientprotocol.com/registry/v1/latest/";
+  const config = { i: { driver: "acpRegistry", config: { agentId: "amp", registryIconUrl: ` ${CDN}amp.svg ` } }, bare: { config: { agentId: "goose" } }, own: { config: { source: "local", agentId: "x", registryIconUrl: `${CDN}x.svg` } } };
+  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, settings: { env: { providerInstances: config } }, modules: { [T3_ICONS]: { As: T3Project, vi: T3Provider } } });
+  const rows = (x, providers) => render(createElement(out.ThreadsView, { list: [{ th: x, status: bar.threadStatus(x, NOW) }], projects: [], envs: ENVIRONMENTS, providersByEnv: new Map([["env", providers]]), replies: {}, now: NOW, prefs: {}, active: false }));
+  const row = (driver, model, instanceId = "i") => rows(th("a", { instanceId, model }), [{ instanceId, driver, displayName: "Amp", iconUrl: `${CDN}snapshot.svg` }]);
+  for (const driver of ["claudeAgent", "codex", "cursor", "opencode", "antigravity", "pi", "muse", "kiro", "fx"]) assert(row(driver, "m").includes("t3x-mb-provider-logo"), driver);
+  assert(row("acpRegistry", "m").includes("data-t3"), "ACP 里的智能体各有各的图标，用 T3 的组件画");
+  assert.equal((await calls.lastLazy()).default, T3Provider, "用的是 T3 的 provider 图标组件");
+  const acp = (instanceId) => (row("acpRegistry", "m", instanceId), [calls.limitsProps.driverKind, calls.limitsProps.displayName, calls.limitsProps.acpRegistryAgentId, calls.limitsProps.acpRegistryIconUrl]);
+  assert.deepEqual(acp("i"), ["acpRegistry", "Amp", "amp", `${CDN}amp.svg`], "实例配置里的图标优先");
+  assert.deepEqual(acp("bare"), ["acpRegistry", "Amp", "goose", `${CDN}snapshot.svg`]);
+  assert.deepEqual(acp("nope"), ["acpRegistry", "Amp", undefined, `${CDN}snapshot.svg`]);
+  assert.deepEqual(acp("own"), ["acpRegistry", "Amp", undefined, undefined], "本机自己加的不去注册表里找图标");
+  assert(row("grok", "m").includes(">GK<"));
+  assert.equal(row("kiro", "claude-opus-5-5"), row("kiro", "m"), "按 provider 认，不按模型名猜");
+  for (const odd of [undefined, {}, new Map(), [null]]) assert(rows(th("a", { instanceId: "i", model: "gpt-x" }), odd).includes("t3x-mb-provider-logo"), "provider 数据不对时按模型猜，不报错");
+});
+
+test("项目图标：用 T3 的组件画，T3 换了版本找不到、组件出错时用字母缩写；没有 T3 数据的也用缩写", async () => {
+  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, modules: { [T3_ICONS]: { As: T3Project, vi: T3Provider } } });
+  const Own = () => "自己画的";
+  for (const load of [async () => { throw new Error("404"); }, async () => ({})]) {
+    assert.equal((await out.loadT3Icon("As", Own, load)).default, Own);
+  }
+  const badge = (project) => render(createElement(out.ProjectBadge, { project, fallback: "x" }));
+  const t3 = { environmentId: "env", workspaceRoot: "/w", faviconPath: null, projectIcon: { kind: "lucide", name: "circle-dollar-sign", color: "blue" }, title: "宿主" };
+  assert(badge({ title: "宿主", t3 }).includes('class="t3x-mb-project-icon dark"'), "小窗固定是深色，用 T3 的深色配色");
+  assert.equal(calls.limitsProps.project, t3);
+  assert.equal((await calls.lastLazy()).default, T3Project, "用的是 T3 的项目图标组件");
+  assert(badge({ title: "宿主", t3: null }).includes(">宿主<") && !badge({ title: "宿主", t3: null }).includes("project-icon"));
+  assert(!badge({ title: "scratch", scratch: true, t3 }).includes("project-icon"), "无项目照旧");
+  const Broken = () => { throw new Error("Element type is invalid"); };
+  assert.equal(render(createElement(out.T3IconBoundary, { fallback: "缩写" }, createElement(Broken))), "缩写", "只换掉这个图标，不连累整个菜单栏");
+});
+
+test("标志：位图是 40×40 的 PNG，矢量的都有画布和路径", () => {
+  const { out } = loadBundle({ files: VIEWS, tail: TAIL });
+  for (const [kind, logo] of Object.entries(out.PROVIDER_LOGOS)) {
+    assert.match(logo.viewBox, /^-?[\d.]+ -?[\d.]+ [\d.]+ [\d.]+$/, kind);
+    if (logo.image) {
+      const png = Buffer.from(logo.image.replace("data:image/png;base64,", ""), "base64");
+      assert.deepEqual([png.toString("latin1", 1, 4), png.readUInt32BE(16), png.readUInt32BE(20)], ["PNG", 40, 40], kind);
+    } else for (const d of [logo.d, ...(logo.details ?? []).map((x) => x[1])]) assert.match(d, /^m[\d\s.,-]/i, kind);
+  }
 });
 
 test("会话行：展开时显示最后回复和多久前；出错的没有回复就显示错误", () => {
