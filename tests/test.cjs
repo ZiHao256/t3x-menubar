@@ -22,48 +22,32 @@ const test = (name, fn) => queue.push([name, fn]);
 
 const th = (id, more = {}) => ({ environmentId: "env", threadId: id, projectId: "p1", title: `会话 ${id}`, running: false, needs: null, lastError: null, archived: false, updatedAt: iso(0), ...more });
 
-test("清单：apiVersion 9（状态点、胶囊交给宿主按平台画），声明的文件都在，附了第三方许可", () => {
+test("清单：apiVersion 11，声明的文件都在，附了第三方许可", () => {
   const m = JSON.parse(read("plugin.json"));
-  assert.equal(m.apiVersion, 9);
-  assert.deepEqual(m.permissions, ["ui", "agent", "tray", "t3-internals"]);
+  assert.equal(m.apiVersion, 11);
+  assert.deepEqual(m.permissions, ["ui", "agent", "tray"]);
   for (const f of [...m.entries.web, ...m.entries.styles]) assert(fs.existsSync(path.join(ROOT, f)), f);
   assert.equal(m.entries.web.at(-1), "web.js");
   const notices = read("THIRD_PARTY_NOTICES.md");
   assert(notices.includes("Copyright (c) 2026 T3 Code Bar contributors") && notices.includes("ISC License"));
 });
 
-test("环境：设置列出的环境、用量和额度看哪些环境、远端会话的最后回复", () => {
-  const envs = new Map([
-    ["z", { entry: { target: { _tag: "BearerConnectionTarget", label: "Zeta" } } }],
-    ["local", { entry: { target: { _tag: "PrimaryConnectionTarget", label: "本机" } } }],
-    ["a", { entry: { target: { _tag: "RelayConnectionTarget", label: "" } } }],
-  ]);
-  assert.deepEqual(bar.environmentOptions(envs).map((e) => [e.id, e.label]), [["local", "本机"], ["a", "a"], ["z", "Zeta"]], "本机在前，其余按名字，没名字用 id");
-  assert.deepEqual(bar.environmentOptions(null), []);
-  const scope = bar.usageScope(envs, ["a"]);
-  assert.deepEqual(scope.environmentIds, ["local", "z"]);
-  assert.deepEqual(bar.usageScope(envs, "坏的").environmentIds, ["local", "a", "z"], "存储坏了当没关");
-  assert.deepEqual([scope.allHidden, bar.usageScope(envs, ["local", "a", "z"]).allHidden, bar.usageScope(null, []).allHidden], [false, true, false], "全关掉才算，环境还没读出来不算");
-
-  const detail = (messages) => ({ _tag: "Success", value: { status: "live", data: { _tag: "Some", value: { messages } }, error: null } });
-  // T3 0.1.13 的 DateTime 字段是 epochMilliseconds
-  const msgs = [{ role: "assistant", text: "旧的", updatedAt: iso(HOUR) }, { role: "assistant", text: "新的", updatedAt: { epochMilliseconds: NOW - MIN } }, { role: "user", text: "问" }, { role: "assistant", text: " " }, { role: "assistant", text: "还在写", streaming: true }];
-  assert.deepEqual(bar.lastReply(detail(msgs)), { text: "新的", at: iso(MIN) }, "最后一条说完、有字的 agent 回复；时间认 Effect 的 DateTime");
-  for (const v of [undefined, { _tag: "Initial" }, { _tag: "Success", value: { data: { _tag: "None" } } }, detail([{ role: "user", text: "x" }])]) assert.equal(bar.lastReply(v), null);
+test("只用宿主写进文档的接口：不碰 T3 的内部文件、数据和界面结构，T3 升级时不用跟着改", () => {
+  const { web, styles } = JSON.parse(read("plugin.json")).entries;
+  for (const f of [...web, ...styles]) assert.doesNotMatch(read(f), /host\.t3\b|["'`]\/assets\/|\bimport\(|\[data-(?:slot|testid)/, f);
 });
 
-test("环境：只标不在主环境的会话，名字取 T3 的环境名，认不出的不标", () => {
-  const envs = new Map([
-    ["local", { entry: { target: { _tag: "PrimaryConnectionTarget", label: "本机" } } }],
-    ["vps", { entry: { target: { _tag: "RelayConnectionTarget", label: "VPS" } } }],
-    ["blank", { entry: { target: { _tag: "SshConnectionTarget", label: " " } } }],
-  ]);
-  assert.equal(bar.remoteEnvironment(envs, "local"), null);
-  assert.deepEqual(bar.remoteEnvironment(envs, "vps"), { label: "VPS" });
-  assert.deepEqual(bar.remoteEnvironment(envs, "blank"), { label: "blank" }, "没名字时用环境 id");
-  assert.equal(bar.remoteEnvironment(envs, "gone"), null);
-  assert.equal(bar.remoteEnvironment(new Map([["x", { entry: { target: { label: "X" } } }]]), "x"), null, "没有 _tag 的认不出，不标");
-  assert.equal(bar.remoteEnvironment(undefined, "vps"), null, "T3 换了结构（不是 Map）时不标，不出错");
+const ENVIRONMENTS = [
+  { environmentId: "env", name: "本机", primary: true },
+  { environmentId: "vps", name: "VPS", primary: false },
+];
+
+test("环境：用量和额度看设置里没关掉的；会话只标不在主环境的，认不出的不标", () => {
+  const scope = bar.usageScope(ENVIRONMENTS, ["env"]);
+  assert.deepEqual(scope, { environmentIds: ["vps"], allHidden: false });
+  assert.deepEqual(bar.usageScope(ENVIRONMENTS, "坏的").environmentIds, ["env", "vps"], "存储坏了当没关");
+  assert.deepEqual([bar.usageScope(ENVIRONMENTS, ["env", "vps"]).allHidden, bar.usageScope([], []).allHidden], [true, false], "全关掉才算，环境还没读出来不算");
+  assert.deepEqual(["env", "vps", "gone"].map((id) => bar.remoteEnvironment(ENVIRONMENTS, id)?.name ?? null), [null, "VPS", null]);
 });
 
 test("排序：在跑的会话按开始运行的时间排，有新输出（updatedAt 变了）也不换位置", () => {
@@ -122,22 +106,19 @@ test("侧聊：等你处理、在忙、出错、跑完没看过才列；其他�
   assert.equal(k({ running: true, sideChat: undefined }), null, "子代理、委派出来的");
 });
 
-test("侧聊等你处理：算在侧聊那行，从主会话那行拿掉；拿不准是不是只有侧聊在等时主会话照旧提示，不丢提醒", () => {
-  const main = th("m", { needs: "approval" }); // T3 已经把子会话的算进来了
-  const kid = (id, needs, more) => th(id, { child: true, needs, ...more });
-  const family = { s: { sideChat: true, parent: "env\nm" }, s2: { sideChat: true, parent: "env\nm" }, g: { sideChat: false, parent: "env\nm" }, sg: { sideChat: false, parent: "env\ns" } };
-  const split = (threads, own = null) => bar.splitSideChats(threads, (x) => family[x.threadId] ?? null, () => own).map((x) => [x.threadId, x.needs, x.sideChat === true]);
-  const mainNeeds = (kids, own) => split([main, ...kids], own)[0][1];
-  assert.deepEqual(split([main, kid("s", "approval")]), [["m", null, false], ["s", "approval", true]]);
-  assert.deepEqual(split([main, kid("s", "input"), kid("s2", "approval")]), [["m", null, false], ["s", "input", true], ["s2", "approval", true]]);
-  assert.deepEqual(split([main, kid("s", "approval"), kid("sg", "approval")]), [["m", null, false], ["s", "approval", true], ["sg", "approval", false]], "侧聊的子代理在等：算侧聊的");
-  assert.equal(mainNeeds([kid("s", "approval")], "input"), "input", "主会话自己也在等你回答");
-  assert.equal(mainNeeds([kid("s", null), kid("g", "approval")]), "approval", "不是侧聊在等");
-  assert.equal(mainNeeds([kid("s", "input"), kid("g", "approval")]), "approval", "子代理也在等，它没有自己的行");
-  assert.equal(mainNeeds([kid("s", "input"), kid("x", "approval")]), "approval", "有在等的子会话还没读出来");
-  assert.equal(bar.splitSideChats([main, kid("s", "approval")], (x) => family[x.threadId], () => undefined)[0].needs, "approval", "主会话的数据读不出来");
-  for (const gone of [{ settled: true }, { archived: true }]) assert.equal(mainNeeds([kid("s", "approval", gone)]), "approval", "侧聊收尾、归档了，没有自己的行");
-  assert.equal(split([th("m", { environmentId: "vps", needs: "approval" }), kid("s", "approval")])[0][1], "approval", "别的环境里同 id 的不动");
+test("侧聊等你处理：算在侧聊那行，从主会话那行拿掉；还有别的子会话在等时主会话照旧提示，不丢提醒", () => {
+  const main = (ownNeeds = null) => th("m", { needs: "approval", ownNeeds }); // T3 已经把子会话的算进 needs 了
+  const kid = (id, needs, more) => th(id, { child: true, sideChat: true, parent: { environmentId: "env", threadId: "m" }, needs, ownNeeds: needs, ...more });
+  const agent = (id, needs, more) => kid(id, needs, { sideChat: false, ...more });
+  const split = (...threads) => bar.splitSideChats(threads).map((x) => [x.threadId, x.needs]);
+  const mainNeeds = (own, ...kids) => split(main(own), ...kids)[0][1];
+  assert.deepEqual(split(main(), kid("s", "input"), kid("s2", "approval")), [["m", null], ["s", "input"], ["s2", "approval"]]);
+  assert.deepEqual(split(main(), kid("s", "approval", { ownNeeds: null }), agent("sg", "approval", { parent: { environmentId: "env", threadId: "s" } })), [["m", null], ["s", "approval"], ["sg", "approval"]], "侧聊的子代理在等：算侧聊的");
+  assert.equal(mainNeeds("input", kid("s", "approval")), "input", "主会话自己也在等你回答");
+  assert.equal(mainNeeds(null, kid("s", null), agent("g", "approval")), "approval", "不是侧聊在等");
+  assert.equal(mainNeeds(null, kid("s", "input"), agent("g", "approval")), "approval", "子代理也在等，它没有自己的行");
+  for (const gone of [{ settled: true }, { archived: true }]) assert.equal(mainNeeds(null, kid("s", "approval", gone)), "approval", "侧聊收尾、归档了，没有自己的行");
+  assert.equal(split(th("m", { environmentId: "vps", needs: "approval", ownNeeds: null }), kid("s", "approval"))[0][1], "approval", "别的环境里同 id 的不动");
 });
 
 test("完成：24 小时内跑完、之后没看过才算，否则是 settled；showDone 关掉也是 settled", () => {
@@ -216,37 +197,40 @@ test("项目徽标（t3code-bar 的规则）和回复预览", () => {
 const bucket = (day, provider, more = {}) => ({ day, hourStart: null, provider, model: "m", uncachedInput: 100, cacheRead: 50, cacheWrite: 10, output: 40, reasoning: 0, costUsd: 1, cacheSavingsUsd: 0.5, sessions: 1, unpriced: false, ...more });
 const SOURCES = [{ provider: "claude", status: "ok", distinctSessions: 1 }, { provider: "codex", status: "partial", distinctSessions: 1 }, { provider: "grok", status: "missing", distinctSessions: 5 }];
 
+const PROVIDERS = { claude: { name: "Claude Code", color: "#d97757", driver: "claudeAgent" }, codex: { name: "Codex", color: "var(--contrast-foreground)", driver: "codex" } };
+const summarize = (summary, opts) => use.summarizeUsage(summary && { providers: PROVIDERS, ...summary }, opts);
+
 test("用量：按天补齐、provider 按处理的 token 排、合计和占比；会话数按来源去重（跨桶的会话只算一次）", () => {
   const summary = { sinceDay: "2026-11-21", untilDay: "2026-11-27", sources: SOURCES, buckets: [bucket("2026-11-27", "codex", { costUsd: 3 }), bucket("2026-11-25", "claude"), bucket("2026-11-27", "claude", { unpriced: true })] };
-  const s = use.summarizeUsage(summary);
+  const s = summarize(summary);
   assert.equal(s.periods.length, 7);
   assert.deepEqual(s.providers.map((p) => [p.provider, p.name, p.cost, p.tokens]), [["claude", "Claude Code", 2, 400], ["codex", "Codex", 3, 200]], "按 token 排，不按费用");
   assert.equal(s.providers[1].costShare, 0.6);
   assert.deepEqual({ cost: s.totals.cost, tokens: s.totals.tokens, sessions: s.totals.sessions, uncached: s.totals.uncached, unpriced: s.totals.unpriced }, { cost: 5, tokens: 600, sessions: 2, uncached: 300, unpriced: true }, "没找到的来源（missing）不算");
   assert.deepEqual(s.providers.map((p) => p.sessions), [1, 1]);
   assert.deepEqual(s.series.find((x) => x.provider === "claude").values, [0, 0, 0, 0, 1, 0, 1]);
-  assert.deepEqual(use.summarizeUsage(summary, { metric: "tokens" }).series[0].values.at(-1), 200);
-  assert.deepEqual(use.summarizeUsage(null).providers, []);
+  assert.deepEqual(summarize(summary, { metric: "tokens" }).series[0].values.at(-1), 200);
+  assert.deepEqual(summarize(null).providers, []);
 });
 
 test("用量明细：按模型合计，按当前看的那项排，占比", () => {
   const summary = { sinceDay: "2026-11-27", untilDay: "2026-11-27", buckets: [bucket("2026-11-27", "codex", { model: "gpt-x", costUsd: 3 }), bucket("2026-11-27", "claude", { model: "opus", output: 1040 }), bucket("2026-11-27", "claude", { model: "opus" })] };
-  const cost = use.summarizeUsage(summary).models;
+  const cost = summarize(summary).models;
   assert.deepEqual(cost.map((m) => [m.model, m.cost, m.tokens, m.share]), [["gpt-x", 3, 200, 0.6], ["opus", 2, 1400, 0.4]]);
-  assert.deepEqual(use.summarizeUsage(summary, { metric: "tokens" }).models.map((m) => m.model), ["opus", "gpt-x"]);
+  assert.deepEqual(summarize(summary, { metric: "tokens" }).models.map((m) => m.model), ["opus", "gpt-x"]);
 });
 
 test("用量：24h 和 T3 后台一样从 sinceTime 起每 60 分钟一格，第一格、最后一格都在；没数据也画 24 格", () => {
   const since = "2026-11-26T10:05:00.000Z"; // 查询截止 27 号 10:05：桶是 26 号 10:05 … 27 号 09:05
-  const s = use.summarizeUsage({ sinceTime: since, buckets: [bucket("2026-11-26", "claude", { hourStart: since }), bucket("2026-11-27", "claude", { hourStart: "2026-11-27T09:05:00.000Z", costUsd: 2 })] });
+  const s = summarize({ sinceTime: since, buckets: [bucket("2026-11-26", "claude", { hourStart: since }), bucket("2026-11-27", "claude", { hourStart: "2026-11-27T09:05:00.000Z", costUsd: 2 })] });
   assert.equal(s.hourly, true);
   assert.deepEqual([s.periods.length, s.periods[0], s.periods.at(-1)], [24, since, "2026-11-27T09:05:00.000Z"]);
   assert.deepEqual([s.series[0].values[0], s.series[0].values[23]], [1, 2], "第一小时的用量画在第一格");
   assert.match(use.periodLabel(since, true, t), /^\d\d:05$/, "标签是桶真正开始的时刻");
   assert.equal(use.periodLabel("2026-11-07", false, t), "11月7日");
   assert.equal(use.periodLabel("2026-11-07", false, (zh, en) => en), "NOV 7");
-  assert.equal(use.summarizeUsage({ sinceTime: since, buckets: [] }).periods.length, 24);
-  assert.equal(use.summarizeUsage({ sinceDay: "2026-11-27", untilDay: "2026-11-27", buckets: [] }).hourly, false);
+  assert.equal(summarize({ sinceTime: since, buckets: [] }).periods.length, 24);
+  assert.equal(summarize({ sinceDay: "2026-11-27", untilDay: "2026-11-27", buckets: [] }).hourly, false);
 });
 
 test("曲线图：刻度取整、单调曲线不冲过相邻点、每列合计", () => {
@@ -256,12 +240,19 @@ test("曲线图：刻度取整、单调曲线不冲过相邻点、每列合计",
   const d = use.smoothPath([{ x: 0, y: 260 }, { x: 480, y: 10 }, { x: 960, y: 200 }]);
   const ys = [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2]));
   assert(ys.every((y) => y >= 10 && y <= 260), `控制点不越过数据范围：${d}`);
-  const sum = use.summarizeUsage({ sinceDay: "2026-11-26", untilDay: "2026-11-27", buckets: [bucket("2026-11-27", "codex", { costUsd: 3 }), bucket("2026-11-26", "claude")] });
+  const sum = summarize({ sinceDay: "2026-11-26", untilDay: "2026-11-27", buckets: [bucket("2026-11-27", "codex", { costUsd: 3 }), bucket("2026-11-26", "claude")] });
   const model = use.chartModel(sum);
   assert.deepEqual(model.columns.map((c) => [c.key, c.total, c.x]), [["2026-11-26", 1, 0], ["2026-11-27", 3, 960]]);
   assert.equal(model.series[0].provider, "codex", "合计大的先画");
   assert(model.series[0].area.endsWith("L 960 260 L 0 260 Z"));
   assert.deepEqual([use.nearestColumn(0.6, 2), use.nearestColumn(0.2, 5), use.nearestColumn(0.5, 0)], [1, 1, null]);
+});
+
+test("额度多久后重置：取最大的两级单位，到点了、认不出是空的", () => {
+  const until = (min, tr = t) => use.timeUntil(new Date(NOW + min * MIN).toISOString(), NOW, tr);
+  assert.deepEqual([0.5, 45, 60, 133, 1440, 3 * 1440 + 61].map((m) => until(m)), ["1 分钟", "45 分钟", "1 小时", "2 小时 13 分钟", "1 天", "3 天 1 小时"]);
+  assert.equal(until(133, (zh, en) => en), "2h 13m");
+  assert.deepEqual([until(0), until(-5), use.timeUntil(null, NOW, t)], ["", "", ""]);
 });
 
 test("格式化", () => {
@@ -316,23 +307,9 @@ test("菜单栏图标：状态色交给宿主，要你处理时带胶囊的字�
 // ---------- 整包脚本：按宿主的方式拼起来跑，用一个只渲染一遍的假 React 画出各页 ----------
 const Fragment = Symbol("Fragment");
 const createElement = (type, props, ...children) => ({ type, props: { ...props, children: children.length <= 1 ? children[0] : children } });
-function fakeReact(effects, calls = {}) {
+function fakeReact(effects) {
   return {
     Fragment,
-    Component: class {
-      constructor(props) {
-        this.props = props;
-      }
-    },
-    Suspense: ({ children }) => children,
-    // React.lazy：记下要加载的模块（不真的 import），渲染时记下 props
-    lazy: (factory) => {
-      calls.lazy = [...(calls.lazy ?? []), factory.toString()];
-      return (props) => {
-        if (calls.lazyFails) throw new Error("404");
-        return (calls.limitsProps = props), (calls.lastLazy = factory), createElement("div", { "data-t3": "usage-limits" }, "T3 限制页");
-      };
-    },
     createElement,
     useState: (init) => [typeof init === "function" ? init() : init, () => {}],
     useMemo: (fn) => fn(),
@@ -347,16 +324,6 @@ function render(node) {
   if (node === null || node === undefined || typeof node === "boolean") return "";
   if (Array.isArray(node)) return node.map(render).join("");
   if (typeof node !== "object") return String(node);
-  if (typeof node.type?.prototype?.render === "function") {
-    const c = new node.type(node.props);
-    try {
-      return render(c.render());
-    } catch (error) {
-      if (!node.type.getDerivedStateFromError) throw error;
-      c.state = node.type.getDerivedStateFromError(error);
-      return render(c.render());
-    }
-  }
   if (typeof node.type === "function") return render(node.type(node.props));
   const inner = render(node.props.children);
   if (node.type === Fragment) return inner;
@@ -365,22 +332,27 @@ function render(node) {
   return `<${node.type}${cls}${data}>${inner}</${node.type}>`;
 }
 
-// T3 的 presentationsAtom：env 是本机，vps 是另一台机器
-const PRESENTATIONS = { label: "environment-presentations" };
-const PROVIDERS_BY_ENV = { label: "environment-providers" };
-const ENVIRONMENTS = new Map([
-  ["env", { entry: { target: { _tag: "PrimaryConnectionTarget", label: "本机" } } }],
-  ["vps", { entry: { target: { _tag: "RelayConnectionTarget", label: "VPS" } } }],
-]);
+/** 画出来的节点上的 style，按出现的顺序。 */
+function stylesIn(node) {
+  if (Array.isArray(node)) return node.flatMap(stylesIn);
+  if (!node || typeof node !== "object") return [];
+  if (typeof node.type === "function") return stylesIn(node.type(node.props));
+  return [...(node.props.style ? [node.props.style] : []), ...stylesIn(node.props.children)];
+}
 
-function loadBundle({ files, tail = "", usage = null, threads = [], providers = [], details = {}, environments = ENVIRONMENTS, shells = {}, t3Projects = {}, settings = {}, modules = {} }) {
+// 宿主画的图标：记下参数，画出 fallback
+const rowKeyOf = (x) => `${x.environmentId}/${x.threadId}`;
+const icon$ = (name, seen) => (p) => (seen.push(p), createElement("b", { "data-icon": name }, p.fallback));
+const NO_LIMITS = { showUsed: false, groups: [], notices: [] };
+
+function loadBundle({ files, tail = "", usage = null, threads = [], details = {}, environments = ENVIRONMENTS, limits = NO_LIMITS }) {
   const effects = [];
-  const calls = { set: [], register: [], settings: null, replies: 0, opened: [] };
+  const calls = { set: [], register: [], settings: null, replies: 0, opened: [], asked: [], projectIcons: [], providerIcons: [] };
   const store = {};
   const subs = {};
   const canvas = []; // 包里画图标的调用
   const host = {
-    React: fakeReact(effects, calls),
+    React: fakeReact(effects),
     h: createElement,
     t,
     useLang: () => "zh",
@@ -389,29 +361,23 @@ function loadBundle({ files, tail = "", usage = null, threads = [], providers = 
       useThreads: (opts) => ((calls.threadOpts = opts), threads),
       useProjects: (opts) => ((calls.projectOpts = opts), [{ environmentId: "env", projectId: "p1", title: "宿主", scratch: false }, { environmentId: "env", projectId: "p2", title: "scratch", scratch: true }, { environmentId: "vps", projectId: "p1", title: "远端项目", scratch: false }]),
       useUsage: (range, opts) => ((calls.usageOpts = opts), usage),
+      useLimits: (opts) => ((calls.limitsOpts = opts), limits),
+      useEnvironments: () => environments,
+      useLastReply: (x) => (calls.asked.push(x && rowKeyOf(x)), x ? details[rowKeyOf(x)] ?? null : null),
       replies: async () => (calls.replies++, {}),
       open: (x) => calls.opened.push(x),
     },
-    t3: {
-      atoms: { environments: { presentationsAtom: PRESENTATIONS, providersByEnvironmentAtom: PROVIDERS_BY_ENV }, shells: { stateValueAtom: (env) => ({ shellState: env }) }, server: { settingsValueAtom: (env) => ({ settingsOf: env }) }, threads: { threadShellAtom: (ref) => ({ shell: `${ref.environmentId}\n${ref.threadId}` }) }, threadState: (env, id) => ({ threadState: `${env}\n${id}` }) },
-      get: (atom) => (atom.settingsOf ? settings[atom.settingsOf] ?? null : atom.shellState && t3Projects[atom.shellState] === null ? null : atom.shellState ? { snapshot: t3Projects[atom.shellState] ? { _tag: "Some", value: { projects: t3Projects[atom.shellState] } } : { _tag: "None" } } : shells[atom.shell] ?? null),
-      useAtom: (atom) => (atom === PRESENTATIONS ? environments : atom === PROVIDERS_BY_ENV ? new Map([["env", providers]]) : atom?.threadState ? details[atom.threadState] : undefined),
-    },
+    ui: { ProjectIcon: icon$("project", calls.projectIcons), ProviderIcon: icon$("provider", calls.providerIcons) },
     tray: { set: async (spec) => calls.set.push(spec), Popover: ({ children }) => children, usePopover: () => ({ open: true, close: async () => {}, resize: async () => {} }) },
     register: (slot, C) => calls.register.push([slot, C]),
     settings: (C) => (calls.settings = C),
     manifest: JSON.parse(read("plugin.json")),
   };
-  // import T3 的模块换成测试给的；没给的照浏览器那样失败
-  const code = files.map(read).join("\n;\n").replaceAll("import(src)", "t3Import(src)") + tail;
-  const t3Import = async (src) => {
-    if (!modules[src]) throw new Error(`404 ${src}`);
-    return modules[src];
-  };
+  const code = files.map(read).join("\n;\n") + tail;
   const timers = { setInterval: () => 0, clearInterval: () => {}, setTimeout: () => 0, clearTimeout: () => {} };
-  const run = new Function("host", "document", "t3Import", ...Object.keys(timers), `"use strict";\n${code}`);
-  const out = run(host, fakeDoc(canvas), t3Import, ...Object.values(timers));
-  return { out, calls, effects, store, subs, canvas, providers };
+  const run = new Function("host", "document", ...Object.keys(timers), `"use strict";\n${code}`);
+  const out = run(host, fakeDoc(canvas), ...Object.values(timers));
+  return { out, calls, effects, store, subs, canvas };
 }
 
 const WEB = JSON.parse(read("plugin.json")).entries.web;
@@ -438,8 +404,7 @@ test("整包：会话视图里画出小窗，菜单栏带胶囊和小窗大小�
     th("c", { title: "旧会话", updatedAt: iso(2 * HOUR), projectId: "p2" }),
     th("a", { environmentId: "vps", title: "远端会话", updatedAt: iso(3 * HOUR), projectId: "p1" }), // 别的环境里同 id、同项目 id
   ];
-  const providers = [{ instanceId: "i-codex", driver: "codex" }];
-  const { calls, effects, subs } = loadBundle({ files: WEB, threads, providers });
+  const { calls, effects, subs } = loadBundle({ files: WEB, threads });
   const Slot = calls.register[0][1];
   assert.equal(render(createElement(Slot, { embedded: true })), "");
   const realNow = Date.now;
@@ -451,8 +416,8 @@ test("整包：会话视图里画出小窗，菜单栏带胶囊和小窗大小�
     Date.now = realNow;
   }
   for (const s of ["修登录", "待批准", "宿主", "fix/login", "t3x-mb-pin", "跑测试", "运行中", "3 分钟", "旧会话", "无项目", "2 小时", "t3x-mb-footer"]) assert(html.includes(s), s);
-  assert.equal(html.split("t3x-mb-provider-icon").length - 1, 2, "Codex、Claude 用标志");
-  assert(html.includes("t3x-mb-provider-logo") && !html.includes(">CX<") && !html.includes(">CC<"));
+  assert.deepEqual(calls.providerIcons.map((p) => [p.environmentId, p.instanceId, p.driver]).slice(0, 2), [["env", "i-codex", "codex"], ["env", undefined, "claudeAgent"]], "图标由宿主按实例画，实例认不出时按模型猜");
+  assert.deepEqual(calls.projectIcons.map((p) => `${p.environmentId}/${p.projectId}`), ["env/p1", "vps/p1"], "无项目、认不出的项目不用 T3 的图标");
   assert(html.indexOf("修登录") < html.indexOf("跑测试") && html.indexOf("跑测试") < html.indexOf("旧会话") && html.indexOf("旧会话") < html.indexOf("远端会话"));
   assert.deepEqual([calls.threadOpts, calls.projectOpts], [{ allEnvironments: true }, { allEnvironments: true }], "列所有环境的会话");
   assert(html.includes("远端项目"), "项目按 环境+id 找，不会把别的环境的项目名挂错");
@@ -466,137 +431,71 @@ test("整包：会话视图里画出小窗，菜单栏带胶囊和小窗大小�
   const sets = calls.set.length;
   subs.trayTheme.forEach((fn) => fn());
   assert.equal(calls.set.length, sets, "有会话视图时由它重画，不退回原生菜单");
-  const other = loadBundle({ files: WEB, threads, providers });
+  const other = loadBundle({ files: WEB, threads });
   other.store.hiddenEnvironments = ["vps"];
   const hiddenHtml = render(createElement(other.calls.register[0][1], { embedded: false }));
   assert(!hiddenHtml.includes("远端会话") && hiddenHtml.includes("修登录"), "设置里关掉的环境不列会话");
 });
 
-test("整包：侧聊单独一行，标上“侧聊”，待批准显示在它那行；子代理、还认不出的不列", () => {
+test("整包：侧聊单独一行，标上“侧聊”，待批准显示在它那行；子代理不列", () => {
+  const parent = { environmentId: "env", threadId: "m" };
   const threads = [
-    th("m", { title: "主会话", running: true, needs: "approval" }),
-    th("s", { title: "顺便问一下", running: true, child: true, needs: "approval" }),
-    th("g", { title: "子代理会话", running: true, child: true }),
-    th("n", { title: "还没读出来的", running: true, child: true }),
+    th("m", { title: "主会话", running: true, needs: "approval", ownNeeds: null }),
+    th("s", { title: "顺便问一下", running: true, child: true, sideChat: true, parent, needs: "approval", ownNeeds: "approval" }),
+    th("g", { title: "子代理会话", running: true, child: true, sideChat: false, parent }),
   ];
-  const shells = { "env\nm": { lineage: { parentThreadId: null }, hasPendingApprovals: false, hasPendingUserInput: false, pendingSubagentRequest: "approval" }, "env\ns": { lineage: { relationshipToParent: "fork", sideChat: true, parentThreadId: "m" } }, "env\ng": { lineage: { relationshipToParent: "subagent", parentThreadId: "m" } } };
-  const { calls } = loadBundle({ files: WEB, threads, shells, t3Projects: { env: [{ id: "p1", title: "宿主", workspaceRoot: "/w" }], vps: null } }); // vps 读不到数据：不报错
+  const { calls } = loadBundle({ files: WEB, threads });
   const html = render(createElement(calls.register[0][1], { embedded: false }));
-  assert(html.includes("主会话") && html.includes("顺便问一下"));
-  assert(!html.includes("子代理会话") && !html.includes("还没读出来的"));
+  assert(html.includes("主会话") && html.includes("顺便问一下") && !html.includes("子代理会话"));
   assert.equal(html.split('<span class="t3x-mb-side">· 侧聊</span>').length - 1, 1, "只标侧聊那行；单独一个元素，项目名太长时不会被截掉");
-  assert.equal(html.split("t3x-mb-project-icon").length - 1, 2, "两行都用 T3 的项目图标");
   assert.equal(html.split("待批准").length - 1, 1, "主会话那行不重复提示");
   assert(html.indexOf("顺便问一下") < html.indexOf("主会话"), "等你批准的侧聊排在在跑的主会话前面");
 });
 
 const VIEWS = WEB.filter((f) => f !== "web.js");
-const TAIL = "\n;return { ThreadRow, ThreadsView, UsageNumbers, UsageData, LimitsTab, UsageScreen, SettingsBody, loadLimits, ProjectBadge, loadT3Icon, T3Boundary, PROVIDER_LOGOS };";
-
-test("限制页模块：从新到旧找（0.1.18、0.1.17、0.1.16、0.1.15、0.1.14、0.1.13），不存在、或者没有那个导出时找下一个，都没有就报最后一个错", async () => {
-  const { out } = loadBundle({ files: VIEWS, tail: TAIL });
-  const New = () => null;
-  const Old = () => null;
-  const tried = [];
-  const from = (modules) => async (src) => {
-    tried.push(src);
-    if (!(src in modules)) throw new Error(`404 ${src}`);
-    return modules[src];
-  };
-  assert.equal((await out.loadLimits(from({ "/assets/usagePagePreferences-CMY9CT-f.js": { s: New } }))).default, New);
-  assert.deepEqual(tried, ["/assets/usagePagePreferences-CMY9CT-f.js"], "0.1.18 找到就不再试旧的");
-  assert.equal((await out.loadLimits(from({ "/assets/usagePagePreferences-CfHLxpes.js": { s: New } }))).default, New, "0.1.17 也能用");
-  assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-BxSJ598E.js": { a: New } }))).default, New, "0.1.16 也能用");
-  assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-f_soc5Ox.js": { a: New } }))).default, New, "0.1.15 也能用");
-  assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-COS1nskb.js": { a: New } }))).default, New, "0.1.14 也能用");
-  assert.equal((await out.loadLimits(from({ "/assets/UsageLimits-Dc1W_G1R.js": { r: Old } }))).default, Old);
-  assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-COS1nskb.js": { b: New }, "/assets/UsageLimits-Dc1W_G1R.js": { r: Old } }))).default, Old);
-  await assert.rejects(out.loadLimits(from({})), /404 \/assets\/UsageLimits-Dc1W_G1R\.js/);
-});
+const TAIL = "\n;return { ThreadRow, ThreadsView, UsageNumbers, UsageData, LimitsTab, UsageScreen, SettingsBody, ProjectBadge };";
 
 test("会话列表：其他环境里同 id 的会话拿不到本机那条的回复", () => {
   const { out } = loadBundle({ files: VIEWS, tail: TAIL });
   const list = [th("a"), th("a", { environmentId: "vps" })].map((x) => ({ th: x, status: bar.threadStatus(x, NOW) }));
-  const view = out.ThreadsView({ list, projects: [], envs: ENVIRONMENTS, providersByEnv: new Map(), replies: { a: { text: "本机的回复", at: iso(MIN) } }, now: NOW, prefs: { hoverPreview: true }, active: false, onOpen: () => {} });
+  const view = out.ThreadsView({ list, projects: [], envs: ENVIRONMENTS, replies: { a: { text: "本机的回复", at: iso(MIN) } }, now: NOW, prefs: { hoverPreview: true }, active: false, onOpen: () => {} });
   const rows = view.props.children;
-  assert.deepEqual(rows.map((r) => [r.props.env?.label ?? null, r.props.reply?.text ?? null]), [[null, "本机的回复"], ["VPS", null]]);
+  assert.deepEqual(rows.map((r) => [r.props.env?.name ?? null, r.props.reply?.text ?? null]), [[null, "本机的回复"], ["VPS", null]]);
 });
 
-test("会话行：其他环境的会话展开时读 T3 的会话详情显示最后回复，不用本机给的", () => {
-  const remote = th("a", { environmentId: "vps" });
-  const detail = { _tag: "Success", value: { data: { _tag: "Some", value: { messages: [{ role: "assistant", text: "远端的回复", updatedAt: iso(2 * MIN) }] } } } };
-  const { out } = loadBundle({ files: VIEWS, tail: TAIL, details: { "vps\na": detail } });
-  const row = (expanded) => render(createElement(out.ThreadRow, { item: { th: remote, status: bar.threadStatus(remote, NOW) }, env: { label: "VPS" }, project: null, provider: null, selected: false, expanded, reply: { text: "本机的", at: iso(MIN) }, now: NOW }));
-  const html = row(true);
+test("会话行：其他环境的会话展开时才订阅最后回复，不用本机给的；本机的不订阅", () => {
+  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, details: { "vps/a": { text: "远端的回复", at: iso(2 * MIN) } } });
+  const row = (environmentId, expanded) => {
+    const x = th("a", { environmentId });
+    return render(createElement(out.ThreadRow, { item: { th: x, status: bar.threadStatus(x, NOW) }, env: bar.remoteEnvironment(ENVIRONMENTS, environmentId), project: null, selected: false, expanded, reply: { text: "本机的", at: iso(MIN) }, now: NOW }));
+  };
+  const html = row("vps", true);
   assert(html.includes("远端的回复") && html.includes("2 分钟前") && !html.includes("本机的"));
-  assert(!row(false).includes("远端的回复"), "没展开时不读");
+  assert(!row("vps", false).includes("远端的回复"));
+  assert(row("env", true).includes("本机的"));
+  assert.deepEqual(calls.asked, ["vps/a", null, null]);
 });
 
-const T3_ICONS = "/assets/PierreEntryIcon-DWjsIoyw.js";
-const T3Project = () => null;
-const T3Provider = { memo: true }; // 真的那个是 React.memo 包的对象，不是函数
-
-test("会话行：T3 有标志的 provider 都用标志，没有的用两个字母", async () => {
-  const CDN = "https://cdn.agentclientprotocol.com/registry/v1/latest/";
-  const config = { i: { driver: "acpRegistry", config: { agentId: "amp", registryIconUrl: ` ${CDN}amp.svg ` } }, bare: { config: { agentId: "goose" } }, own: { config: { source: "local", agentId: "x", registryIconUrl: `${CDN}x.svg` } } };
-  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, settings: { env: { providerInstances: config } }, modules: { [T3_ICONS]: { Is: T3Project, ml: T3Provider } } });
-  const rows = (x, providers) => render(createElement(out.ThreadsView, { list: [{ th: x, status: bar.threadStatus(x, NOW) }], projects: [], envs: ENVIRONMENTS, providersByEnv: new Map([["env", providers]]), replies: {}, now: NOW, prefs: {}, active: false }));
-  const row = (driver, model, instanceId = "i") => rows(th("a", { instanceId, model }), [{ instanceId, driver, displayName: "Amp", iconUrl: `${CDN}snapshot.svg` }]);
-  for (const driver of ["claudeAgent", "codex", "cursor", "opencode", "antigravity", "pi", "muse", "kiro", "fx", "githubCopilot"]) assert(row(driver, "m").includes("t3x-mb-provider-logo"), driver);
-  assert(row("acpRegistry", "m").includes("data-t3"), "ACP 里的智能体各有各的图标，用 T3 的组件画");
-  assert.equal((await calls.lastLazy()).default, T3Provider, "用的是 T3 的 provider 图标组件");
-  const acp = (instanceId) => (row("acpRegistry", "m", instanceId), [calls.limitsProps.driverKind, calls.limitsProps.displayName, calls.limitsProps.acpRegistryAgentId, calls.limitsProps.acpRegistryIconUrl]);
-  assert.deepEqual(acp("i"), ["acpRegistry", "Amp", "amp", `${CDN}amp.svg`], "实例配置里的图标优先");
-  assert.deepEqual(acp("bare"), ["acpRegistry", "Amp", "goose", `${CDN}snapshot.svg`]);
-  assert.deepEqual(acp("nope"), ["acpRegistry", "Amp", undefined, `${CDN}snapshot.svg`]);
-  assert.deepEqual(acp("own"), ["acpRegistry", "Amp", undefined, undefined], "本机自己加的不去注册表里找图标");
-  assert(row("grok", "m").includes(">GK<"));
-  assert.equal(row("kiro", "claude-opus-5-5"), row("kiro", "m"), "按 provider 认，不按模型名猜");
-  for (const odd of [undefined, {}, new Map(), [null]]) assert(rows(th("a", { instanceId: "i", model: "gpt-x" }), odd).includes("t3x-mb-provider-logo"), "provider 数据不对时按模型猜，不报错");
-});
-
-test("项目图标：用 T3 的组件画，T3 换了版本找不到、组件出错时用字母缩写；没有 T3 数据的也用缩写", async () => {
-  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, modules: { [T3_ICONS]: { Is: T3Project, ml: T3Provider } } });
-  const Own = () => "自己画的";
-  for (const load of [async () => { throw new Error("404"); }, async () => ({})]) {
-    assert.equal((await out.loadT3Icon("project", Own, load)).default, Own);
-  }
-  const on0117 = async (src) => { if (src !== "/assets/PierreEntryIcon-CBgEP0BP.js") throw new Error("404"); return { As: T3Project, vi: T3Provider }; };
-  assert.equal((await out.loadT3Icon("project", Own, on0117)).default, T3Project, "0.1.17 也能用");
-  assert.equal((await out.loadT3Icon("provider", Own, on0117)).default, T3Provider, "0.1.17 也能用");
+test("项目图标：宿主按 环境+id 画，字母缩写作备用；无项目、认不出的项目自己画", () => {
+  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL });
   const badge = (project) => render(createElement(out.ProjectBadge, { project, fallback: "x" }));
-  const t3 = { environmentId: "env", workspaceRoot: "/w", faviconPath: null, projectIcon: { kind: "lucide", name: "circle-dollar-sign", color: "blue" }, title: "宿主" };
-  assert(badge({ title: "宿主", t3 }).includes('class="t3x-mb-project-icon dark"'), "小窗固定是深色，用 T3 的深色配色");
-  assert.equal(calls.limitsProps.project, t3);
-  assert.equal((await calls.lastLazy()).default, T3Project, "用的是 T3 的项目图标组件");
-  assert(badge({ title: "宿主", t3: null }).includes(">宿主<") && !badge({ title: "宿主", t3: null }).includes("project-icon"));
-  assert(!badge({ title: "scratch", scratch: true, t3 }).includes("project-icon"), "无项目照旧");
-  const Broken = () => { throw new Error("Element type is invalid"); };
-  assert.equal(render(createElement(out.T3Boundary, { fallback: "缩写" }, createElement(Broken))), "缩写", "只换掉这个图标，不连累整个菜单栏");
-});
-
-test("标志：位图是 40×40 的 PNG，矢量的都有画布和路径", () => {
-  const { out } = loadBundle({ files: VIEWS, tail: TAIL });
-  for (const [kind, logo] of Object.entries(out.PROVIDER_LOGOS)) {
-    assert.match(logo.viewBox, /^-?[\d.]+ -?[\d.]+ [\d.]+ [\d.]+$/, kind);
-    if (logo.image) {
-      const png = Buffer.from(logo.image.replace("data:image/png;base64,", ""), "base64");
-      assert.deepEqual([png.toString("latin1", 1, 4), png.readUInt32BE(16), png.readUInt32BE(20)], ["PNG", 40, 40], kind);
-    } else for (const d of [logo.d, ...(logo.details ?? []).map((x) => x[1])]) assert.match(d, /^m[\d\s.,-]/i, kind);
-  }
+  const html = badge({ environmentId: "vps", projectId: "p1", title: "宿主" });
+  assert(html.includes('data-icon="project"') && html.includes(">宿主<"));
+  assert.deepEqual([calls.projectIcons[0].environmentId, calls.projectIcons[0].projectId], ["vps", "p1"]);
+  assert(!badge({ title: "scratch", scratch: true }).includes("data-icon") && !badge(undefined).includes("data-icon"));
 });
 
 test("会话行：展开时显示最后回复和多久前；出错的没有回复就显示错误", () => {
   const { out } = loadBundle({ files: VIEWS, tail: TAIL });
   const item = (more) => ({ th: th("a", more), status: bar.threadStatus(th("a", more), NOW) });
-  const row = (more, reply) => render(createElement(out.ThreadRow, { item: item(more), project: { title: "宿主" }, provider: "codex", selected: false, expanded: true, reply, now: NOW }));
+  const row = (more, reply) => render(createElement(out.ThreadRow, { item: item(more), project: { title: "宿主" }, selected: false, expanded: true, reply, now: NOW }));
   const html = row({ needs: "input" }, { text: "**好了**", at: iso(5 * MIN) });
   assert(html.includes("最后回复 · 5 分钟前") && html.includes("好了") && !html.includes("**") && html.includes("待回答"));
   assert(row({ lastError: "额度用完" }, undefined).includes("额度用完"));
 });
 
 test("用量页：费用、Token、额度、读取中、出错和没数据", () => {
-  const summary = { sinceDay: "2026-11-21", untilDay: "2026-11-27", sources: SOURCES, buckets: [bucket("2026-11-27", "claude", { costUsd: 2.5, model: "opus" }), bucket("2026-11-26", "codex", { costUsd: 0.5, model: "gpt-x", unpriced: true })] };
+  const summary = { providers: PROVIDERS, sinceDay: "2026-11-21", untilDay: "2026-11-27", sources: SOURCES, buckets: [bucket("2026-11-27", "claude", { costUsd: 2.5, model: "opus" }), bucket("2026-11-26", "codex", { costUsd: 0.5, model: "gpt-x", unpriced: true })] };
   const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, usage: { status: "ready", refreshing: false, summary, error: null } });
   const num = (usage, metric) => render(createElement(out.UsageNumbers, { usage, metric }));
   const cost = num({ status: "ready", summary }, "cost");
@@ -607,20 +506,9 @@ test("用量页：费用、Token、额度、读取中、出错和没数据", () 
   assert(num({ status: "error", error: "boom" }, "cost").includes("boom"));
   assert(num({ status: "ready", summary: { buckets: [] } }, "cost").includes("这段时间没有用量"));
   const screen = render(createElement(out.UsageScreen, { environmentIds: ["env", "vps"], now: NOW, onBack: () => {} }));
-  for (const s of ["用量", "额度", "费用", "Token", 'data-t3="usage-limits"']) assert(screen.includes(s), s);
-  assert.deepEqual([[...calls.limitsProps.selectedEnvironmentIds], calls.limitsProps.hiddenProviders.size, calls.limitsProps.now], [["env", "vps"], 0, NOW], "额度用 T3 自己的限制页，只给设置里没关掉的环境");
-  assert(calls.lazy.some((src) => src.includes("loadLimits()")), "额度页按需加载 T3 的限制页模块");
-  calls.lazyFails = true;
-  assert(render(createElement(out.LimitsTab, { environmentIds: ["env"], now: NOW })).includes("找不到限制页"), "T3 换了模块时只有额度页报错，不连累整个菜单栏");
-  calls.lazyFails = false;
-  const limitsTab = out.LimitsTab({ environmentIds: ["env"], now: NOW });
-  const click = (target) => {
-    const e = { target, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
-    limitsTab.props.onClickCapture(e);
-    return [e.prevented, e.stopped];
-  };
-  const el = (popup) => ({ closest: (sel) => (popup && sel === ".cursor-pointer" ? {} : null) });
-  assert.deepEqual([click(el(true)), click(el(false))], [[true, true], [false, false]], "点条不弹详情（弹框会跑到主窗口），别的按钮照常");
+  for (const s of ["用量", "额度", "费用", "Token", "没有可显示的额度"]) assert(screen.includes(s), s);
+  assert.deepEqual(calls.limitsOpts, { environmentIds: ["env", "vps"] }, "额度只看设置里没关掉的环境");
+  assert.deepEqual([...new Set(calls.providerIcons.map((p) => p.driver))].sort(), ["claudeAgent", "codex"], "用量页的标志按 driver 画");
   assert(!screen.includes("24h") && calls.usageOpts === undefined, "打开用量页先看额度：不显示时间段，也还不查用量");
   assert(screen.indexOf("额度") < screen.indexOf("费用"), "额度排在最前");
   const data = render(createElement(out.UsageData, { range: "7d", metric: "cost", environmentIds: ["env", "vps"] }));
@@ -628,6 +516,30 @@ test("用量页：费用、Token、额度、读取中、出错和没数据", () 
   assert.deepEqual(calls.usageOpts, { environmentIds: ["env", "vps"] }, "用量查设置里没关掉的那些环境");
   assert(render(createElement(out.UsageScreen, { environmentIds: [], allHidden: true, now: NOW, onBack: () => {} })).includes("没有选环境"));
   assert(render(createElement(out.SettingsBody)).includes("悬停预览最后回复"));
+});
+
+test("额度页：剩多少、重置时间、快慢、几个账号合成一条；T3 设了显示已用时反过来", () => {
+  const at = (min) => new Date(NOW + min * MIN).toISOString();
+  const account = (id, usedPercent, more) => ({ id, name: id, plan: null, usedPercent, remainingPercent: 100 - usedPercent, resetsAt: at(133), timeLeftPercent: 40, resetCredits: 0, zeroCap: false, ...more });
+  const win = (id, label, accounts, more) => ({ id, kind: "session", label, usedPercent: 30, remainingPercent: 70, pace: null, refill: null, accounts, ...more });
+  const groups = [
+    { id: "codex", driver: "codex", name: "Codex", color: "#123456", windows: [win("s", "Session", [account("ZE", 30, { resetCredits: 2 })], { pace: "ahead" }), win("w", "Weekly", [account("ZE", 30, { resetCredits: 2, timeLeftPercent: null, resetsAt: at(-1) })])] },
+    { id: "claudeAgent", driver: "claudeAgent", name: "Claude", color: "red", windows: [win("s", null, [account("工作", 80, { resetsAt: null, resetCredits: 3 }), account("ZE", 40)], { refill: { at: at(60), percent: 40 } }), win("m", "Monthly", [account("工作", 80), account("ZE", 100, { zeroCap: true, timeLeftPercent: null })]), win("o", "Opus", [account("工作", 10)])] },
+  ];
+  const page = (showUsed) => {
+    const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, limits: { showUsed, groups, notices: ["Grok：没能读到额度。"] } });
+    const tab = createElement(out.LimitsTab, { environmentIds: ["env"], now: NOW });
+    return { html: render(tab), calls, styles: stylesIn(tab) };
+  };
+  const left = page(false);
+  for (const s of ["Codex", "可重置 2 次", "Session", "剩 70%", "用得偏快", "2 小时 13 分钟后重置", "已到重置时间", "总额度", "1 小时后恢复 40%", "工作", "剩 20% · 可重置 3 次", "剩 60%<", "上限 $0", "Grok：没能读到额度。"]) assert(left.html.includes(s), s);
+  assert.deepEqual(left.calls.providerIcons.slice(0, 2).map((p) => p.driver), ["codex", "claudeAgent"]);
+  assert.deepEqual(left.styles.slice(0, 2), [{ width: "70%", background: "#123456" }, { left: "40%" }]);
+  assert.equal(left.html.split('class="t3x-mb-limit-name">工作').length - 1, 3, "有几个账号的，每个窗口都写明是哪个账号，哪怕只有它报了这个窗口");
+  assert.equal(left.styles.length, 11, "六条，其中一条不知道还剩多少时间，不画竖线；上限是 0 的不画");
+  const used = page(true);
+  assert(used.html.includes("已用 30%") && used.html.includes("已用 80%") && !used.html.includes("剩 "));
+  assert.deepEqual(used.styles.slice(0, 2), [{ width: "30%", background: "#123456" }, { left: "60%" }]);
 });
 
 test("设置页：T3 设置里（有 ui）用 T3 原生组件，小窗里（没有 ui）用自己画的开关和分段按钮", () => {
@@ -653,7 +565,7 @@ test("设置页：T3 设置里（有 ui）用 T3 原生组件，小窗里（没�
   assert.deepEqual(store.hiddenEnvironments, []);
   const popover = render(createElement(out.SettingsBody));
   assert(popover.includes("t3x-mb-toggle") && popover.includes("t3x-mb-segments") && !popover.includes("data-ui=") && popover.includes("VPS"));
-  const single = loadBundle({ files: VIEWS, tail: TAIL, environments: new Map([...ENVIRONMENTS].slice(0, 1)) });
+  const single = loadBundle({ files: VIEWS, tail: TAIL, environments: ENVIRONMENTS.slice(0, 1) });
   assert(!render(createElement(single.out.SettingsBody)).includes("本机"), "只有一个环境时不列环境");
   single.store.hiddenEnvironments = ["env"];
   assert(render(createElement(single.out.SettingsBody)).includes("本机"), "唯一的环境被关掉了也要列出来，能再打开");

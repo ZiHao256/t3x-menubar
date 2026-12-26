@@ -99,15 +99,15 @@ const NO_HIDDEN_ENVS = [];
 
 /** 显示哪些环境：一个环境一个开关，默认都开；存的是关掉的（新加的环境默认显示）。只有一个环境、而且没被关掉时不列。 */
 function useEnvironmentRows() {
-  const options = environmentOptions(host.t3.useAtom(host.t3.atoms.environments.presentationsAtom));
+  const envs = host.agent.useEnvironments();
   const stored = host.storage.use("hiddenEnvironments", NO_HIDDEN_ENVS);
   const hidden = Array.isArray(stored) ? stored : NO_HIDDEN_ENVS;
-  if (options.length < 2 && !options.some((e) => hidden.includes(e.id))) return []; // 关掉的那个还在时要列出来，不然打不开
-  return options.map((e) => ({
-    key: e.id,
-    title: e.label,
-    checked: !hidden.includes(e.id),
-    set: (on) => host.storage.set("hiddenEnvironments", on ? hidden.filter((id) => id !== e.id) : [...hidden.filter((id) => id !== e.id), e.id]),
+  if (envs.length < 2 && !envs.some((e) => hidden.includes(e.environmentId))) return []; // 关掉的那个还在时要列出来，不然打不开
+  return envs.map(({ environmentId: id, name }) => ({
+    key: id,
+    title: name,
+    checked: !hidden.includes(id),
+    set: (on) => host.storage.set("hiddenEnvironments", on ? hidden.filter((x) => x !== id) : [...hidden.filter((x) => x !== id), id]),
   }));
 }
 

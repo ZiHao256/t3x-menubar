@@ -1,18 +1,5 @@
 // 菜单栏会话：把 host.agent.useUsage() 的按天 / 按小时、provider、模型的用量汇总成用量页要的数字（纯函数，tests/test.cjs 直接测）。
 
-// provider 的名字和颜色照 t3code-bar 的 providerStyles（标志在 provider-logos.js）
-const PROVIDERS = {
-  claude: { name: "Claude Code", color: "#d97757" },
-  codex: { name: "Codex", color: "#f4f4f5" },
-  grok: { name: "Grok Build", color: "#b0b0b0" },
-  cursor: { name: "Cursor", color: "#8b8b8b" },
-  opencode: { name: "OpenCode", color: "#5b9bbd" },
-  antigravity: { name: "Antigravity", color: "#8c7bd1" },
-  pi: { name: "Pi", color: "#4d9f8a" },
-  muse: { name: "Muse Code", color: "#0866ff" },
-  githubCopilot: { name: "GitHub Copilot", color: "#be62bb" },
-};
-const providerMeta = (p) => PROVIDERS[p] ?? { name: p, color: "#8b8b8b" };
 const tokensOf = (b) => b.uncachedInput + b.cacheRead + b.cacheWrite + b.output;
 
 /** 从 sinceDay 到 untilDay（含）的每一天，YYYY-MM-DD。 */
@@ -56,7 +43,7 @@ function summarizeUsage(summary, { metric = "cost" } = {}) {
     totals.output += b.output;
     totals.savings += b.cacheSavingsUsd;
     totals.unpriced ||= b.unpriced;
-    const p = byProvider.get(b.provider) ?? { provider: b.provider, ...providerMeta(b.provider), cost: 0, tokens: 0, sessions: 0 };
+    const p = byProvider.get(b.provider) ?? { provider: b.provider, ...summary.providers[b.provider], cost: 0, tokens: 0, sessions: 0 };
     p.cost += b.costUsd;
     p.tokens += tokens;
     byProvider.set(b.provider, p);
@@ -171,6 +158,14 @@ function compact(v) {
 }
 const percent = (v) => (v > 0 && v < 0.001 ? "<0.1%" : `${(v * 100).toFixed(1)}%`);
 
+/** 离 at 还有多久，取最大的两级单位（2 天 3 小时、2 小时 13 分钟）；到点了或认不出是空字符串。 */
+function timeUntil(at, now, t) {
+  const min = Math.ceil((Date.parse(at) - now) / 60_000);
+  if (!(min > 0)) return "";
+  const [d, h, m] = [Math.floor(min / 1440), Math.floor((min % 1440) / 60), min % 60];
+  return [d && t(`${d} 天`, `${d}d`), h && t(`${h} 小时`, `${h}h`), !d && m && t(`${m} 分钟`, `${m}m`)].filter(Boolean).join(" ");
+}
+
 /** 横轴标签：按天是 11月27日 / NOV 27，按小时是这个桶开始的时刻（本地时区），比如 14:05。 */
 function periodLabel(key, hourly, t) {
   const d = new Date(hourly ? key : `${key}T00:00:00Z`);
@@ -178,4 +173,4 @@ function periodLabel(key, hourly, t) {
   return t(`${d.getUTCMonth() + 1}月${d.getUTCDate()}日`, d.toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).toUpperCase());
 }
 
-if (typeof module === "object" && module.exports) module.exports = { PROVIDERS, providerMeta, daysBetween, summarizeUsage, niceScale, smoothPath, chartModel, nearestColumn, money, compact, percent, periodLabel };
+if (typeof module === "object" && module.exports) module.exports = { timeUntil, daysBetween, summarizeUsage, niceScale, smoothPath, chartModel, nearestColumn, money, compact, percent, periodLabel };

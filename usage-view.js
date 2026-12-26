@@ -1,5 +1,5 @@
 // 菜单栏会话：小窗的用量页，版式照 t3code-bar。费用 / Token 来自 T3 用量页同一份数据（host.agent.useUsage，按 T3 里设的价格估算），
-// 额度直接用 T3 用量页的「限制」页组件。两者都只算设置里没关掉的环境。
+// 额度在 limits-view.js。两者都只算设置里没关掉的环境。
 const RANGES = ["24h", "7d", "30d", "90d"];
 const PLOT_H = 112; // 曲线图的高（像素），坐标系是 960×260
 const TOKEN_TYPES = [
@@ -21,7 +21,7 @@ function Chart({ sum, metric, fmt }) {
   const heading = metric === "tokens" ? (sum.hourly ? t("每小时处理的 token", "Hourly processed tokens") : t("每天处理的 token", "Daily processed tokens")) : sum.hourly ? t("每小时费用", "Hourly cost") : t("每天费用", "Daily cost");
   const tipW = tip.current?.offsetWidth ?? 130;
   const tipH = tip.current?.offsetHeight ?? 80;
-  const name = (p) => providerMeta(p).name;
+  const meta = Object.fromEntries(sum.providers.map((p) => [p.provider, p]));
   return h(
     "section",
     { className: "t3x-mb-chart-section" },
@@ -59,7 +59,7 @@ function Chart({ sum, metric, fmt }) {
                 },
               },
               h("strong", null, periodLabel(col.key, sum.hourly, t)),
-              col.rows.map((r) => h("div", { key: r.provider }, h("span", { className: "t3x-mb-tip-provider" }, h("i", { style: { background: providerMeta(r.provider).color } }), name(r.provider)), h("span", null, fmt(r.value)))),
+              col.rows.map((r) => h("div", { key: r.provider }, h("span", { className: "t3x-mb-tip-provider" }, h("i", { style: { background: meta[r.provider].color } }), meta[r.provider].name), h("span", null, fmt(r.value)))),
               h("div", null, t("合计", "Total"), h("span", null, fmt(col.total))),
             )
           : null,
@@ -96,7 +96,7 @@ function Providers({ sum, metric }) {
           "div",
           { className: "t3x-mb-provider-heading" },
           metric === "cost" ? h("i", { style: { background: p.color } }) : null,
-          h(ProviderLogo, { kind: p.provider }),
+          h(host.ui.ProviderIcon, { driver: p.driver, className: "t3x-mb-provider-logo" }),
           h("span", { className: "t3x-mb-provider-name" }, p.name),
           metric === "cost" ? h("small", null, sessionsText(p.sessions, t)) : null,
           h("strong", null, metric === "cost" ? money(p.cost) : compact(p.tokens)),
@@ -176,50 +176,6 @@ function UsageNumbers({ usage, metric }) {
 // 用量 hook 单独一个组件：只有切到费用 / Token 才订阅 T3 的用量数据
 function UsageData({ range, metric, environmentIds }) {
   return h(UsageNumbers, { usage: host.agent.useUsage(range, { environmentIds }), metric });
-}
-
-const NO_HIDDEN_PROVIDERS = new Set(); // T3 的限制页用它当 memo 依赖：每次给同一个
-// T3 用量页的「限制」页组件（参数 { selectedEnvironmentIds, hiddenProviders, now }）在哪个模块、叫什么。直接 import T3 自己的模块，
-// 拿到的和 T3 用的是同一个实例；文件名带哈希、导出名是压缩后的字母，都跟着 T3 版本变，T3 升级时在最前面加一行。
-// 按顺序试，前一个不存在就试下一个，新旧 T3 都能用。打开额度页时才加载
-const LIMITS_MODULES = [
-  ["/assets/usagePagePreferences-CMY9CT-f.js", "s"], // T3 0.1.18
-  ["/assets/usagePagePreferences-CfHLxpes.js", "s"], // T3 0.1.17
-  ["/assets/UsageAccessDialog-BxSJ598E.js", "a"], // T3 0.1.16
-  ["/assets/UsageAccessDialog-f_soc5Ox.js", "a"], // T3 0.1.15
-  ["/assets/UsageAccessDialog-COS1nskb.js", "a"], // T3 0.1.14
-  ["/assets/UsageLimits-Dc1W_G1R.js", "r"], // T3 0.1.13
-];
-async function loadLimits(load = (src) => import(src)) {
-  let last;
-  for (const [src, name] of LIMITS_MODULES) {
-    try {
-      const m = await load(src);
-      if (typeof m[name] === "function") return { default: m[name] };
-      last = new Error(`${src} 里没有 ${name}`);
-    } catch (error) {
-      last = error;
-    }
-  }
-  throw last;
-}
-const T3UsageLimits = React.lazy(() => loadLimits());
-
-// T3 限制页里的条（.cursor-pointer）悬停、点击会弹出账号详情：弹框挂在 T3 主窗口的 body 上，不在小窗里（会“飞”到主窗口）。
-// 悬停由 panel.css 的 pointer-events: none 挡掉，这里挡键盘回车触发的点击
-const blockPopup = (e) => {
-  if (!e.target?.closest?.(".cursor-pointer")) return;
-  e.preventDefault();
-  e.stopPropagation();
-};
-
-/** 额度页：直接用 T3 用量页的「限制」页组件，样式、数据和 T3 一致；只给设置里没关掉的环境。 */
-function LimitsTab({ environmentIds, now }) {
-  const t = host.t;
-  const selected = React.useMemo(() => new Set(environmentIds), [environmentIds]);
-  const loading = h("div", { className: "t3x-mb-empty" }, h("p", null, t("正在读取额度…", "Loading limits…")));
-  const failed = h("div", { className: "t3x-mb-empty" }, h("p", null, t("这个 T3 版本里找不到限制页，请更新「菜单栏会话」扩展", "Can’t find the Limits tab in this T3 version. Update the Menu bar threads extension.")));
-  return h("div", { className: "t3x-mb-limits", onClickCapture: blockPopup, onKeyDownCapture: (e) => (e.key === "Enter" || e.key === " ") && blockPopup(e) }, h(T3Boundary, { fallback: failed }, h(React.Suspense, { fallback: loading }, h(T3UsageLimits, { selectedEnvironmentIds: selected, hiddenProviders: NO_HIDDEN_PROVIDERS, now }))));
 }
 
 /** 用量页：头部（返回、时间段）、费用 / Token / 额度切换、内容。 */

@@ -39,7 +39,7 @@ function useNow(ms) {
   return now;
 }
 
-function Panel({ list, projects, envs, providersByEnv, usage, replies, now, prefs, popover, onOpen }) {
+function Panel({ list, projects, envs, usage, replies, now, prefs, popover, onOpen }) {
   const t = host.t;
   const [view, setView] = React.useState("threads");
   const ref = React.useRef(null);
@@ -66,7 +66,7 @@ function Panel({ list, projects, envs, providersByEnv, usage, replies, now, pref
   const footButton = (id, label) => h("button", { type: "button", "aria-label": label, title: label, onClick: () => setView(id) }, h(Icon, { name: id, className: "t3x-mb-foot-icon" }));
   return h(
     "div",
-    { className: "t3x-mb-app", ref, style: { width: PANEL_W } },
+    { className: "t3x-mb-app dark", ref, style: { width: PANEL_W } },
     view === "usage"
       ? h(UsageScreen, { environmentIds: usage.environmentIds, allHidden: usage.allHidden, now, onBack: back })
       : view === "settings"
@@ -74,36 +74,10 @@ function Panel({ list, projects, envs, providersByEnv, usage, replies, now, pref
         : h(
             React.Fragment,
             null,
-            h(ThreadsView, { list, projects, envs, providersByEnv, replies, now, prefs, active: popover.open, onOpen }),
+            h(ThreadsView, { list, projects, envs, replies, now, prefs, active: popover.open, onOpen }),
             h("footer", { className: "t3x-mb-footer" }, footButton("usage", t("用量", "Usage")), footButton("settings", t("设置", "Settings"))),
           ),
   );
-}
-
-// 宿主只说是子会话（child）、把子会话在等你也算进 needs：是不是侧聊、上级是谁、会话自己在等什么，要看 T3 的会话数据
-const shellOf = ({ environmentId, threadId }) => host.t3.get(host.t3.atoms.threads.threadShellAtom({ environmentId, threadId }));
-const ownNeeds = (th) => {
-  const s = shellOf(th);
-  if (!s) return undefined;
-  return s.hasPendingApprovals === true ? "approval" : s.hasPendingUserInput === true ? "input" : null;
-};
-const families = new Map(); // 侧聊和上级不会变，读到一次就记住
-function familyOf(th) {
-  const key = rowKey(th);
-  if (!families.has(key)) {
-    const s = shellOf(th);
-    if (!s) return null; // 还没读出来，会话列表再变时重新看
-    const parentId = s.lineage?.parentThreadId;
-    families.set(key, { sideChat: s.lineage?.sideChat === true, parent: rowKey(parentId ? { environmentId: th.environmentId, threadId: parentId } : s.delegatedFrom ?? {}) });
-  }
-  return families.get(key);
-}
-
-/** T3 的项目数据（图标、favicon、目录都在里面，宿主给的项目只有名字），给 T3 的项目图标组件用；读不到是 null。 */
-function t3Project({ environmentId, projectId }) {
-  const { snapshot } = host.t3.get(host.t3.atoms.shells.stateValueAtom(environmentId)) ?? {};
-  const project = snapshot?.value?.projects?.find((p) => p.id === projectId); // snapshot 是 Option：没有数据时没有 value
-  return project ? { ...project, environmentId } : null;
 }
 
 const NO_REPLIES = {};
@@ -115,14 +89,12 @@ function MenuBarSync() {
   const now = useNow(30_000);
   const prefs = usePrefs();
   const allThreads = host.agent.useThreads({ allEnvironments: true }); // 和 T3 侧栏一样列所有环境的
-  const threads = React.useMemo(() => splitSideChats(allThreads, familyOf, ownNeeds), [allThreads]);
-  const allProjects = host.agent.useProjects({ allEnvironments: true });
-  const projects = React.useMemo(() => allProjects.map((p) => ({ ...p, t3: t3Project(p) })), [allProjects]);
+  const threads = React.useMemo(() => splitSideChats(allThreads), [allThreads]);
+  const projects = host.agent.useProjects({ allEnvironments: true });
   const popover = host.tray.usePopover();
   const sort = host.storage.use("sort", "status");
   // 环境默认都显示；设置里关掉的环境，会话、用量、额度都不算（菜单栏图标的状态也只看显示的会话）
-  const envs = host.t3.useAtom(host.t3.atoms.environments.presentationsAtom);
-  const providersByEnv = host.t3.useAtom(host.t3.atoms.environments.providersByEnvironmentAtom);
+  const envs = host.agent.useEnvironments();
   const hidden = host.storage.use("hiddenEnvironments", NO_HIDDEN);
   const shown = React.useMemo(() => (Array.isArray(hidden) && hidden.length ? threads.filter((th) => !hidden.includes(th.environmentId)) : threads), [threads, hidden]);
   const usage = React.useMemo(() => usageScope(envs, hidden), [envs, hidden]);
@@ -166,7 +138,7 @@ function MenuBarSync() {
     },
     [threads, popover],
   );
-  return h(host.tray.Popover, null, h(Panel, { list, projects, envs, providersByEnv, usage, replies, now, prefs, popover, onOpen }));
+  return h(host.tray.Popover, null, h(Panel, { list, projects, envs, usage, replies, now, prefs, popover, onOpen }));
 }
 
 // side chat 里也挂了一份：只让主视图那份干活

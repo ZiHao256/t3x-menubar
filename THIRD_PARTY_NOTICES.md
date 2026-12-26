@@ -4,7 +4,7 @@
 
 Source: <https://github.com/eliophan/t3code-bar>
 
-The popover layout and look (colors, sizes and spacing in `panel.css`), the menu bar icon layout (`icon.js`), the project badge rules and palette (`logic.js`), the provider names and colors, the chart scale and monotone curve (`usage-logic.js`) and the settings and usage icon paths (`ui.js`) are adapted from T3 Code Bar. No images are copied. Its license:
+The popover layout and look (colors, sizes and spacing in `panel.css`), the menu bar icon layout (`icon.js`), the project badge rules and palette (`logic.js`), the chart scale and monotone curve (`usage-logic.js`) and the settings and usage icon paths (`ui.js`) are adapted from T3 Code Bar. No images are copied. Its license:
 
 ```text
 MIT License
@@ -29,12 +29,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-## T3 Code provider icons
-
-Source: T3 Code 0.1.13 (Claude, Codex), 0.1.18 (GitHub Copilot) and 0.1.17 (the others) (`t3code`, MIT License per its `package.json`, by T3 Tools)
-
-The provider logo paths and the Antigravity logo image (scaled down to 40 px) in `provider-logos.js` are the icons T3 Code shows in its own interface. Each mark belongs to its owner (Claude to Anthropic, OpenAI to OpenAI, Antigravity to Google, and so on); they are used only to show which provider a thread or usage row belongs to.
 
 ## Lucide
 
