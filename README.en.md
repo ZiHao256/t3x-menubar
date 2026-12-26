@@ -40,7 +40,7 @@ If you can't operate the app's UI, do step 1, then tell me exactly what to click
 
 - Threads, usage and limits come from T3's chat view, so they only update while a thread is open. When you leave the thread view (for example on the settings page), clicking the icon shows a menu with just "Open T3 Code".
 - Cost is T3's estimate from its price table. When some records have no price, the panel says the cost is understated.
-- The menu bar icon is maintained by the host in the T3 window: it goes away when you close the T3 window and comes back when the window reopens.
+- The menu bar icon is maintained by the host in the T3 window: it goes away when you close the T3 window and comes back when the window reopens. On Windows and Linux with T3's "Keep running in tray" on (T3 0.1.18 and later, in Labs), closing only hides the window, so the icon stays, next to T3's own tray icon.
 
 ## Credits
 

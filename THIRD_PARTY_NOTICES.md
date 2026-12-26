@@ -32,7 +32,7 @@ SOFTWARE.
 
 ## T3 Code provider icons
 
-Source: T3 Code 0.1.13 (Claude, Codex) and 0.1.17 (the others) (`t3code`, MIT License per its `package.json`, by T3 Tools)
+Source: T3 Code 0.1.13 (Claude, Codex), 0.1.18 (GitHub Copilot) and 0.1.17 (the others) (`t3code`, MIT License per its `package.json`, by T3 Tools)
 
 The provider logo paths and the Antigravity logo image (scaled down to 40 px) in `provider-logos.js` are the icons T3 Code shows in its own interface. Each mark belongs to its owner (Claude to Anthropic, OpenAI to OpenAI, Antigravity to Google, and so on); they are used only to show which provider a thread or usage row belongs to.
 

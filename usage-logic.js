@@ -10,6 +10,7 @@ const PROVIDERS = {
   antigravity: { name: "Antigravity", color: "#8c7bd1" },
   pi: { name: "Pi", color: "#4d9f8a" },
   muse: { name: "Muse Code", color: "#0866ff" },
+  githubCopilot: { name: "GitHub Copilot", color: "#be62bb" },
 };
 const providerMeta = (p) => PROVIDERS[p] ?? { name: p, color: "#8b8b8b" };
 const tokensOf = (b) => b.uncachedInput + b.cacheRead + b.cacheWrite + b.output;

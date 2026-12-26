@@ -30,19 +30,25 @@ function Monogram({ title }) {
 }
 
 // T3 自己的图标组件，直接 import T3 的模块。文件名和导出名跟着 T3 版本变（同 usage-view.js 的 LIMITS_MODULES），别的版本里找不到时用这里自己画的。
-// T3 0.1.17；升级时改这三处：模块、As（项目图标）、vi（provider 图标）
-const T3_ICONS_MODULE = "/assets/PierreEntryIcon-CBgEP0BP.js";
-async function loadT3Icon(name, Fallback, load = (src) => import(src)) {
-  const m = await load(T3_ICONS_MODULE).catch((error) => console.warn("[menubar] 找不到 T3 的图标组件，用自己画的", error));
-  return { default: m?.[name] ?? Fallback };
+const T3_ICONS_MODULES = [
+  ["/assets/PierreEntryIcon-DWjsIoyw.js", { project: "Is", provider: "ml" }], // T3 0.1.18
+  ["/assets/PierreEntryIcon-CBgEP0BP.js", { project: "As", provider: "vi" }], // T3 0.1.17
+];
+async function loadT3Icon(kind, Fallback, load = (src) => import(src)) {
+  for (const [src, names] of T3_ICONS_MODULES) {
+    const m = await load(src).catch(() => null);
+    if (m?.[names[kind]]) return { default: m[names[kind]] };
+  }
+  console.warn("[menubar] 找不到 T3 的图标组件，用自己画的");
+  return { default: Fallback };
 }
 // 参数 { project, className }：在 T3 里设的图标、仓库里的 favicon 都由它画，都没有时画字母缩写
-const T3ProjectIcon = React.lazy(() => loadT3Icon("As", ({ project }) => h(Monogram, { title: project.title })));
+const T3ProjectIcon = React.lazy(() => loadT3Icon("project", ({ project }) => h(Monogram, { title: project.title })));
 // ACP Registry 里的智能体各有各的图标（T3 按 iconUrl 下载并缓存）
-const T3ProviderIcon = React.lazy(() => loadT3Icon("vi", () => h(ProviderLogo, { kind: "acpRegistry" })));
+const T3ProviderIcon = React.lazy(() => loadT3Icon("provider", () => h(ProviderLogo, { kind: "acpRegistry" })));
 
-/** T3 的图标组件出错（别的版本里导出换成了别的东西）时只换掉这个图标，不然整个菜单栏都会被宿主卸掉。加载时也先画 fallback。 */
-class T3IconBoundary extends React.Component {
+/** T3 的组件（图标、限制页）加载不到或出错时（别的版本里换了模块或导出）只换掉这一处，不然整个菜单栏都会被宿主卸掉。加载时也先画 fallback。 */
+class T3Boundary extends React.Component {
   constructor(props) {
     super(props);
     this.state = { failed: false };
@@ -62,7 +68,7 @@ function ProjectBadge({ project, fallback }) {
   const monogram = h(Monogram, { title: project?.title ?? fallback });
   if (!project?.t3) return monogram;
   // dark：小窗固定是黑底，T3 用浅色主题时也要用深色配色
-  return h("span", { className: "t3x-mb-project-icon dark", "aria-hidden": true }, h(T3IconBoundary, { fallback: monogram }, h(T3ProjectIcon, { project: project.t3, className: "size-4" })));
+  return h("span", { className: "t3x-mb-project-icon dark", "aria-hidden": true }, h(T3Boundary, { fallback: monogram }, h(T3ProjectIcon, { project: project.t3, className: "size-4" })));
 }
 
 /** ACP Registry 里的智能体给 T3 图标组件的参数，其他是 null。图标照 T3 的规则：先看实例配置里的，本机自己加的（source: local）没有图标。 */
@@ -76,7 +82,7 @@ function acpAgent(providers, { environmentId, instanceId }) {
 /** acp 见 acpAgent。 */
 function ProviderMark({ kind, model, acp }) {
   if (!kind && !model) return null;
-  if (acp) return h("span", { className: "t3x-mb-provider-icon dark", title: acp.displayName || model || undefined }, h(T3IconBoundary, { fallback: h(ProviderLogo, { kind }) }, h(T3ProviderIcon, { ...acp, iconClassName: "size-3.5" })));
+  if (acp) return h("span", { className: "t3x-mb-provider-icon dark", title: acp.displayName || model || undefined }, h(T3Boundary, { fallback: h(ProviderLogo, { kind }) }, h(T3ProviderIcon, { ...acp, iconClassName: "size-3.5" })));
   if (PROVIDER_LOGOS[kind]) return h("span", { className: "t3x-mb-provider-icon", title: model ?? undefined }, h(ProviderLogo, { kind }));
   return h("span", { className: "t3x-mb-provider-mark", title: model ?? undefined }, kind ? PROVIDER_MARK[kind] : "·");
 }

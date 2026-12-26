@@ -183,6 +183,7 @@ const NO_HIDDEN_PROVIDERS = new Set(); // T3 的限制页用它当 memo 依赖�
 // 拿到的和 T3 用的是同一个实例；文件名带哈希、导出名是压缩后的字母，都跟着 T3 版本变，T3 升级时在最前面加一行。
 // 按顺序试，前一个不存在就试下一个，新旧 T3 都能用。打开额度页时才加载
 const LIMITS_MODULES = [
+  ["/assets/usagePagePreferences-CMY9CT-f.js", "s"], // T3 0.1.18
   ["/assets/usagePagePreferences-CfHLxpes.js", "s"], // T3 0.1.17
   ["/assets/UsageAccessDialog-BxSJ598E.js", "a"], // T3 0.1.16
   ["/assets/UsageAccessDialog-f_soc5Ox.js", "a"], // T3 0.1.15
@@ -217,7 +218,8 @@ function LimitsTab({ environmentIds, now }) {
   const t = host.t;
   const selected = React.useMemo(() => new Set(environmentIds), [environmentIds]);
   const loading = h("div", { className: "t3x-mb-empty" }, h("p", null, t("正在读取额度…", "Loading limits…")));
-  return h("div", { className: "t3x-mb-limits", onClickCapture: blockPopup, onKeyDownCapture: (e) => (e.key === "Enter" || e.key === " ") && blockPopup(e) }, h(React.Suspense, { fallback: loading }, h(T3UsageLimits, { selectedEnvironmentIds: selected, hiddenProviders: NO_HIDDEN_PROVIDERS, now })));
+  const failed = h("div", { className: "t3x-mb-empty" }, h("p", null, t("这个 T3 版本里找不到限制页，请更新「菜单栏会话」扩展", "Can’t find the Limits tab in this T3 version. Update the Menu bar threads extension.")));
+  return h("div", { className: "t3x-mb-limits", onClickCapture: blockPopup, onKeyDownCapture: (e) => (e.key === "Enter" || e.key === " ") && blockPopup(e) }, h(T3Boundary, { fallback: failed }, h(React.Suspense, { fallback: loading }, h(T3UsageLimits, { selectedEnvironmentIds: selected, hiddenProviders: NO_HIDDEN_PROVIDERS, now }))));
 }
 
 /** 用量页：头部（返回、时间段）、费用 / Token / 额度切换、内容。 */

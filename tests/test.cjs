@@ -328,7 +328,10 @@ function fakeReact(effects, calls = {}) {
     // React.lazy：记下要加载的模块（不真的 import），渲染时记下 props
     lazy: (factory) => {
       calls.lazy = [...(calls.lazy ?? []), factory.toString()];
-      return (props) => ((calls.limitsProps = props), (calls.lastLazy = factory), createElement("div", { "data-t3": "usage-limits" }, "T3 限制页"));
+      return (props) => {
+        if (calls.lazyFails) throw new Error("404");
+        return (calls.limitsProps = props), (calls.lastLazy = factory), createElement("div", { "data-t3": "usage-limits" }, "T3 限制页");
+      };
     },
     createElement,
     useState: (init) => [typeof init === "function" ? init() : init, () => {}],
@@ -488,9 +491,9 @@ test("整包：侧聊单独一行，标上“侧聊”，待批准显示在它�
 });
 
 const VIEWS = WEB.filter((f) => f !== "web.js");
-const TAIL = "\n;return { ThreadRow, ThreadsView, UsageNumbers, UsageData, LimitsTab, UsageScreen, SettingsBody, loadLimits, ProjectBadge, loadT3Icon, T3IconBoundary, PROVIDER_LOGOS };";
+const TAIL = "\n;return { ThreadRow, ThreadsView, UsageNumbers, UsageData, LimitsTab, UsageScreen, SettingsBody, loadLimits, ProjectBadge, loadT3Icon, T3Boundary, PROVIDER_LOGOS };";
 
-test("限制页模块：从新到旧找（0.1.17、0.1.16、0.1.15、0.1.14、0.1.13），不存在、或者没有那个导出时找下一个，都没有就报最后一个错", async () => {
+test("限制页模块：从新到旧找（0.1.18、0.1.17、0.1.16、0.1.15、0.1.14、0.1.13），不存在、或者没有那个导出时找下一个，都没有就报最后一个错", async () => {
   const { out } = loadBundle({ files: VIEWS, tail: TAIL });
   const New = () => null;
   const Old = () => null;
@@ -500,8 +503,9 @@ test("限制页模块：从新到旧找（0.1.17、0.1.16、0.1.15、0.1.14、0.
     if (!(src in modules)) throw new Error(`404 ${src}`);
     return modules[src];
   };
-  assert.equal((await out.loadLimits(from({ "/assets/usagePagePreferences-CfHLxpes.js": { s: New } }))).default, New);
-  assert.deepEqual(tried, ["/assets/usagePagePreferences-CfHLxpes.js"], "0.1.17 找到就不再试旧的");
+  assert.equal((await out.loadLimits(from({ "/assets/usagePagePreferences-CMY9CT-f.js": { s: New } }))).default, New);
+  assert.deepEqual(tried, ["/assets/usagePagePreferences-CMY9CT-f.js"], "0.1.18 找到就不再试旧的");
+  assert.equal((await out.loadLimits(from({ "/assets/usagePagePreferences-CfHLxpes.js": { s: New } }))).default, New, "0.1.17 也能用");
   assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-BxSJ598E.js": { a: New } }))).default, New, "0.1.16 也能用");
   assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-f_soc5Ox.js": { a: New } }))).default, New, "0.1.15 也能用");
   assert.equal((await out.loadLimits(from({ "/assets/UsageAccessDialog-COS1nskb.js": { a: New } }))).default, New, "0.1.14 也能用");
@@ -528,17 +532,17 @@ test("会话行：其他环境的会话展开时读 T3 的会话详情显示最�
   assert(!row(false).includes("远端的回复"), "没展开时不读");
 });
 
-const T3_ICONS = "/assets/PierreEntryIcon-CBgEP0BP.js";
+const T3_ICONS = "/assets/PierreEntryIcon-DWjsIoyw.js";
 const T3Project = () => null;
 const T3Provider = { memo: true }; // 真的那个是 React.memo 包的对象，不是函数
 
 test("会话行：T3 有标志的 provider 都用标志，没有的用两个字母", async () => {
   const CDN = "https://cdn.agentclientprotocol.com/registry/v1/latest/";
   const config = { i: { driver: "acpRegistry", config: { agentId: "amp", registryIconUrl: ` ${CDN}amp.svg ` } }, bare: { config: { agentId: "goose" } }, own: { config: { source: "local", agentId: "x", registryIconUrl: `${CDN}x.svg` } } };
-  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, settings: { env: { providerInstances: config } }, modules: { [T3_ICONS]: { As: T3Project, vi: T3Provider } } });
+  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, settings: { env: { providerInstances: config } }, modules: { [T3_ICONS]: { Is: T3Project, ml: T3Provider } } });
   const rows = (x, providers) => render(createElement(out.ThreadsView, { list: [{ th: x, status: bar.threadStatus(x, NOW) }], projects: [], envs: ENVIRONMENTS, providersByEnv: new Map([["env", providers]]), replies: {}, now: NOW, prefs: {}, active: false }));
   const row = (driver, model, instanceId = "i") => rows(th("a", { instanceId, model }), [{ instanceId, driver, displayName: "Amp", iconUrl: `${CDN}snapshot.svg` }]);
-  for (const driver of ["claudeAgent", "codex", "cursor", "opencode", "antigravity", "pi", "muse", "kiro", "fx"]) assert(row(driver, "m").includes("t3x-mb-provider-logo"), driver);
+  for (const driver of ["claudeAgent", "codex", "cursor", "opencode", "antigravity", "pi", "muse", "kiro", "fx", "githubCopilot"]) assert(row(driver, "m").includes("t3x-mb-provider-logo"), driver);
   assert(row("acpRegistry", "m").includes("data-t3"), "ACP 里的智能体各有各的图标，用 T3 的组件画");
   assert.equal((await calls.lastLazy()).default, T3Provider, "用的是 T3 的 provider 图标组件");
   const acp = (instanceId) => (row("acpRegistry", "m", instanceId), [calls.limitsProps.driverKind, calls.limitsProps.displayName, calls.limitsProps.acpRegistryAgentId, calls.limitsProps.acpRegistryIconUrl]);
@@ -552,11 +556,14 @@ test("会话行：T3 有标志的 provider 都用标志，没有的用两个字�
 });
 
 test("项目图标：用 T3 的组件画，T3 换了版本找不到、组件出错时用字母缩写；没有 T3 数据的也用缩写", async () => {
-  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, modules: { [T3_ICONS]: { As: T3Project, vi: T3Provider } } });
+  const { out, calls } = loadBundle({ files: VIEWS, tail: TAIL, modules: { [T3_ICONS]: { Is: T3Project, ml: T3Provider } } });
   const Own = () => "自己画的";
   for (const load of [async () => { throw new Error("404"); }, async () => ({})]) {
-    assert.equal((await out.loadT3Icon("As", Own, load)).default, Own);
+    assert.equal((await out.loadT3Icon("project", Own, load)).default, Own);
   }
+  const on0117 = async (src) => { if (src !== "/assets/PierreEntryIcon-CBgEP0BP.js") throw new Error("404"); return { As: T3Project, vi: T3Provider }; };
+  assert.equal((await out.loadT3Icon("project", Own, on0117)).default, T3Project, "0.1.17 也能用");
+  assert.equal((await out.loadT3Icon("provider", Own, on0117)).default, T3Provider, "0.1.17 也能用");
   const badge = (project) => render(createElement(out.ProjectBadge, { project, fallback: "x" }));
   const t3 = { environmentId: "env", workspaceRoot: "/w", faviconPath: null, projectIcon: { kind: "lucide", name: "circle-dollar-sign", color: "blue" }, title: "宿主" };
   assert(badge({ title: "宿主", t3 }).includes('class="t3x-mb-project-icon dark"'), "小窗固定是深色，用 T3 的深色配色");
@@ -565,7 +572,7 @@ test("项目图标：用 T3 的组件画，T3 换了版本找不到、组件出�
   assert(badge({ title: "宿主", t3: null }).includes(">宿主<") && !badge({ title: "宿主", t3: null }).includes("project-icon"));
   assert(!badge({ title: "scratch", scratch: true, t3 }).includes("project-icon"), "无项目照旧");
   const Broken = () => { throw new Error("Element type is invalid"); };
-  assert.equal(render(createElement(out.T3IconBoundary, { fallback: "缩写" }, createElement(Broken))), "缩写", "只换掉这个图标，不连累整个菜单栏");
+  assert.equal(render(createElement(out.T3Boundary, { fallback: "缩写" }, createElement(Broken))), "缩写", "只换掉这个图标，不连累整个菜单栏");
 });
 
 test("标志：位图是 40×40 的 PNG，矢量的都有画布和路径", () => {
@@ -603,6 +610,9 @@ test("用量页：费用、Token、额度、读取中、出错和没数据", () 
   for (const s of ["用量", "额度", "费用", "Token", 'data-t3="usage-limits"']) assert(screen.includes(s), s);
   assert.deepEqual([[...calls.limitsProps.selectedEnvironmentIds], calls.limitsProps.hiddenProviders.size, calls.limitsProps.now], [["env", "vps"], 0, NOW], "额度用 T3 自己的限制页，只给设置里没关掉的环境");
   assert(calls.lazy.some((src) => src.includes("loadLimits()")), "额度页按需加载 T3 的限制页模块");
+  calls.lazyFails = true;
+  assert(render(createElement(out.LimitsTab, { environmentIds: ["env"], now: NOW })).includes("找不到限制页"), "T3 换了模块时只有额度页报错，不连累整个菜单栏");
+  calls.lazyFails = false;
   const limitsTab = out.LimitsTab({ environmentIds: ["env"], now: NOW });
   const click = (target) => {
     const e = { target, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
